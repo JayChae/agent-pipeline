@@ -55,7 +55,7 @@ def client(tmp_path, monkeypatch):
     # (check_same_thread=False도 포함 — 백그라운드 task가 다른 스레드에서 접근하므로 필요.)
     engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
     SQLModel.metadata.create_all(engine)
-    for module in ("app.db", "app.main", "app.runlog", "app.runs"):
+    for module in ("app.db", "app.main", "app.runlog", "app.runs", "app.pipelines"):
         monkeypatch.setattr(f"{module}.engine", engine)
 
     with Session(engine) as s:                      # 실행할 파이프라인 1행(Input→Agent→Output)
@@ -113,6 +113,79 @@ def test_incremental_polling(client, monkeypatch):
     last = c.get(f"/api/runs/{run_id}?since={cursor - 1}").json()
     assert set(last["nodes"]) == {"out"}
     assert last["nodes"]["out"]["status"] == STATUS_DONE
+
+
+def test_list_runs(client, monkeypatch):
+    """로그 목록(GET /api/runs): 실행한 run이 요약으로 보이고, pipeline_id 필터가 동작한다."""
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
+
+    assert c.get("/api/runs").json() == []           # 실행 전엔 이력이 비어 있다
+
+    run_id = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+    ).json()["run_id"]
+    _poll(c, run_id, lambda b: b["status"] == STATUS_DONE)
+
+    rows = c.get("/api/runs").json()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == run_id
+    assert row["pipeline_id"] == pipeline_id
+    assert row["pipeline_name"] == "t"               # 픽스처가 만든 파이프라인 이름(join 확인)
+    assert row["status"] == STATUS_DONE
+    assert row["total_tokens"] > 0
+    assert row["finished_at"] is not None
+
+    # pipeline_id 필터: 일치하면 1건, 없는 id면 0건.
+    assert len(c.get(f"/api/runs?pipeline_id={pipeline_id}").json()) == 1
+    assert c.get("/api/runs?pipeline_id=999999").json() == []
+
+
+def test_list_runs_includes_soft_deleted_pipeline(client, monkeypatch):
+    """soft-deleted 파이프라인의 실행도 목록에 남는다 — list_runs는 deleted_at 필터를 '일부러' 안 건다.
+
+    (list_pipelines는 deleted_at IS NULL만 보지만 실행 이력은 보존이 목적이라 다르게 둔 의도적
+    비대칭이다. 나중에 '일관성' 리팩터로 deleted_at 필터를 list_runs에 더하면 이 테스트가 잡는다.)
+    """
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
+
+    # 활성 상태에서 실행을 1건 만들어 끝까지 돌린다(soft-deleted면 start가 404라 먼저 실행).
+    run_id = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+    ).json()["run_id"]
+    _poll(c, run_id, lambda b: b["status"] == STATUS_DONE)
+
+    # 실제 DELETE 엔드포인트로 소프트 삭제(이력 FK 보존). soft delete 코드 경로까지 함께 검증.
+    assert c.delete(f"/api/pipelines/{pipeline_id}").status_code == 204
+
+    # 삭제 후에도 그 실행은 목록에 남고, join도 깨지지 않아 pipeline_name이 유지된다.
+    rows = c.get("/api/runs").json()
+    assert [r["id"] for r in rows] == [run_id]
+    assert rows[0]["pipeline_name"] == "t"
+
+
+def test_list_runs_orders_newest_first(client, monkeypatch):
+    """목록은 최신순(created_at desc) — run을 2개 만들어 나중 실행이 맨 앞에 오는지 검증.
+
+    (run 1개만으론 정렬을 검증할 수 없다: order_by를 지우거나 asc로 뒤집어도 통과해버린다.)
+    """
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
+
+    first = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "처음"}}
+    ).json()["run_id"]
+    _poll(c, first, lambda b: b["status"] == STATUS_DONE)
+    # 첫 실행을 끝까지 돌린 뒤 두 번째를 시작 → created_at이 확실히 더 늦다(타이브레이크 불필요).
+    second = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "나중"}}
+    ).json()["run_id"]
+    _poll(c, second, lambda b: b["status"] == STATUS_DONE)
+
+    rows = c.get("/api/runs").json()
+    assert [r["id"] for r in rows] == [second, first]   # 최신(second)이 맨 앞
 
 
 def test_cancel(client, monkeypatch):

@@ -36,6 +36,7 @@ from app.schemas import (
     RunStartRequest,
     RunStartResponse,
     RunStatusResponse,
+    RunSummary,
 )
 
 router = APIRouter(prefix="/api/runs", tags=["runs"])
@@ -191,6 +192,32 @@ async def start_run(req: RunStartRequest) -> RunStartResponse:
     _tasks[run_id] = task
     task.add_done_callback(_cleanup)
     return RunStartResponse(run_id=run_id)
+
+
+@router.get("", response_model=list[RunSummary])
+def list_runs(pipeline_id: int | None = None) -> list[RunSummary]:
+    """실행 이력 목록(최신순). pipeline_id를 주면 그 파이프라인의 실행만(없으면 전체).
+
+    로그 목록 화면(/runs)의 데이터원(§6). 노드별 상세는 빼고 요약만 — 상세는 GET /api/runs/{id}로.
+    Pipeline을 join해 표시용 이름(pipeline_name)을 함께 싣는다(soft-deleted 파이프라인의 실행도
+    이력 보존 차원에서 포함). (sync def → FastAPI가 threadpool에서 실행, pipelines.py와 같은 패턴.)
+
+    주의: 이 라우트("")는 get_run("/{run_id}")보다 먼저 선언한다 — 등록 순서로 매칭되므로
+    /api/runs가 /{run_id}로 잘못 잡히지 않게.
+    """
+    with Session(engine) as s:
+        stmt = (
+            select(
+                Run.id, Run.pipeline_id, Pipeline.name.label("pipeline_name"),
+                Run.status, Run.created_at, Run.finished_at,
+                Run.total_tokens, Run.total_cost,
+            )
+            .join(Pipeline, Run.pipeline_id == Pipeline.id)
+            .order_by(Run.created_at.desc())
+        )
+        if pipeline_id is not None:
+            stmt = stmt.where(Run.pipeline_id == pipeline_id)
+        return [RunSummary.model_validate(r) for r in s.exec(stmt).all()]
 
 
 @router.get("/{run_id}", response_model=RunStatusResponse)

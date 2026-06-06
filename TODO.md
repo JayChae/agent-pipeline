@@ -25,10 +25,10 @@
 | **4** | 프로덕션 (큐 + 단일 워커) | ⬜ |
 | **5** | 루프 (경계 while + maxIterations) | ⬜ |
 | **6** | 도구 (Agent에 tools attach) | ⬜ |
-| **7** | 프론트 에디터 (Pipeline CRUD API는 ✅ 완료) | ⬜ |
+| **7** | 프론트 에디터 (Pipeline CRUD API ✅ + 실행 이력 API ✅ — 선행 백엔드 완료) | ⬜ |
 | 도입 미정 | SSE 타이핑 · 진짜 병렬/durable | 🟡 보류 |
 
-> **백엔드 재디자인(Phase 0·1)은 완료.** 다음에 무엇을 먼저 할지는 **선택**입니다(§다음 우선순위 참고). 프론트(Phase 7)는 당장 안 합니다.
+> **백엔드는 프론트(Phase 7)에 필요한 만큼 완성됨** — Phase 0·1(범용화·입력검증) + Pipeline CRUD API ✅ + 실행 이력 목록 API(`GET /api/runs`) ✅. 이제 남은 건 이 API들을 쓰는 **프론트 에디터**다([Frontend-Design.md](./Frontend-Design.md) 설계 완료). 기능 노드(라우터/서브플로우/루프/도구, Phase 2~6)는 수요에 따라 별도로.
 
 ---
 
@@ -40,7 +40,7 @@
 
 - [x] **Phase 1 — 입력 계약 검증** — *[Architecture.md §6·§7](./Architecture.md)*
   - **한 일**: `graph.py`에 입력 타입 표 `_TYPE_TO_JSONSCHEMA`(5종: `text`/`paragraph`/`number`/`boolean`/`json`) + import 시 1회 `_check_type_table()`. `schema_from_fields`(inputSchema → JSON Schema) + `validate_inputs`(맞으면 None, 어긋나면 사람이 읽을 오류). `runs.py`의 `_prepare_run`이 **한 트랜잭션에서** 파이프라인 조회 → 입력 검증(422) → Run 생성(유령 Run 방지 + TOCTOU 차단). `validate_graph`가 미지의 입력 타입도 거부(`ALLOWED_INPUT_TYPES`).
-  - **검증**: 잘못된 타입(number 자리에 글자)·필수 누락 입력이 **422**로 거부. 현재 **테스트 51개 전부 통과**.
+  - **검증**: 잘못된 타입(number 자리에 글자)·필수 누락 입력이 **422**로 거부. 현재 **테스트 54개 전부 통과**.
 
 > **알아둘 점(버그 아님)**: `validate_inputs`는 요청 inputs만 검사하고, 실행 시 `build_deps`는 `sampleInputs`를 병합한다 → *샘플값에만 있는 필수 필드*는 422가 난다(프로덕션 관점에선 올바른 엄격 동작). 플레이그라운드에서 샘플값 실행을 허용할지는 Phase 7에서 결정. ([Architecture.md §6](./Architecture.md))
 
@@ -53,8 +53,13 @@
 - [x] **(선행 후보) Pipeline CRUD API** — *[Architecture.md §6](./Architecture.md)*
   - **한 일**: `/api/pipelines` 라우트(GET 목록·POST·GET/{id}·PUT/{id}·DELETE/{id}). 그래프(`toObject()` = `{nodes, edges, viewport}`)를 `Pipeline.graph`에 저장·복원. `app/pipelines.py` 라우터 + `schemas.py` 요청/응답 모델 4개 + `main.py` `include_router`.
   - **두 결정**: ① **저장 시 검증 안 함**(미완성 초안 허용 — 구조 게이트는 `/runs/start`에 그대로). ② **soft delete**(`Pipeline.deleted_at`) — 실행 이력 FK 보존 + FK 500 차단. 목록·조회·실행은 `deleted_at IS NULL`만. soft-deleted 실행 차단 가드 1줄을 `runs.py._prepare_run`에 추가.
-  - **검증**: ✅ `test_api_pipelines.py` 11개(저장↔복원·404·목록 제외·부분 수정·description 비우기·무변경 PUT·null graph·soft delete·실행 차단). 전체 **51개 통과**.
+  - **검증**: ✅ `test_api_pipelines.py` 11개(저장↔복원·404·목록 제외·부분 수정·description 비우기·무변경 PUT·null graph·soft delete·실행 차단). 전체 **54개 통과**.
   - **⚠️ 1회 마이그레이션**: `deleted_at` 컬럼 추가 → `create_all()`은 기존 테이블에 컬럼을 못 붙이므로 로컬 `dev.db`를 한 번 삭제(운영 데이터 없음, Alembic 불필요).
+
+- [x] **(선행 후보) 실행 이력 목록 API `GET /api/runs`** — *[Architecture.md §6](./Architecture.md) · [Frontend-Design.md §5-5](./Frontend-Design.md)*
+  - **한 일**: 로그 화면(Phase 7)의 데이터원을 프론트보다 먼저 백엔드로 떼어냄. `app/schemas.py`에 `RunSummary`(id·pipeline_id·**pipeline_name**·status·created_at·finished_at·total_tokens·total_cost) + `app/runs.py`에 `list_runs` 핸들러(`Run`⨝`Pipeline` join, 최신순, `?pipeline_id=` 필터). 노드별 상세는 빼고 가볍게(상세는 `GET /api/runs/{id}`).
+  - **결정**: ① 라우트 `""`를 `/{run_id}`보다 **먼저** 선언(등록 순서 매칭 — `/api/runs`가 `/{run_id}`로 안 잡히게). ② soft-deleted 파이프라인의 실행도 **이력 보존**을 위해 포함(FK 살아 있어 join 성립). ③ 재생(`/runs/{id}/logs` 단계별 타임라인)은 **안 함** — 상세는 `GET /api/runs/{id}`로 충분(⬜ 보류). ④ 읽기 전용이라 **5가지 불변식 불변**, 마이그레이션 없음(새 컬럼 0).
+  - **검증**: ✅ `test_api_runs.py` 3개 — `test_list_runs`(빈 목록 → 1건·`pipeline_name` join·status·tokens → `pipeline_id` 필터), `test_list_runs_includes_soft_deleted_pipeline`(소프트 삭제돼도 이력에 남음 — 의도적 비대칭 가드), `test_list_runs_orders_newest_first`(2건으로 최신순 검증). 전체 **54개 통과**.
 
 - [ ] **Phase 2 — 라우터 (조건 분기)** — *[Architecture.md §4·§7](./Architecture.md)*
   - **할 일**: Router 노드 + `EXCLUDED` 값 전파로 "충분하면 A, 부족하면 B" 갈림길. `topo_sort` 불변.

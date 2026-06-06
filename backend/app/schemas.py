@@ -53,6 +53,26 @@ class RunStatusResponse(BaseModel):
     cursor: int                       # 받은 이벤트 중 가장 큰 seq → 다음 폴링의 since로 넘긴다
 
 
+class RunSummary(BaseModel):
+    """GET /api/runs 목록의 한 행 — 실행 1건 요약(노드별 상세는 빼고 가볍게, 로그 목록 화면용).
+
+    Pipeline을 join해 pipeline_name을 함께 싣는다(목록 표시용). soft-deleted 파이프라인의
+    실행도 이력 보존 차원에서 포함된다(Run.pipeline_id FK가 살아 있어 join이 성립).
+    """
+
+    # Run/Pipeline join Row에서 속성으로 바로 검증(PipelineSummary와 같은 패턴).
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    pipeline_id: int
+    pipeline_name: str
+    status: str                       # running | done | error
+    created_at: datetime
+    finished_at: datetime | None = None
+    total_tokens: int
+    total_cost: float
+
+
 # ── Pipeline CRUD (§6) ────────────────────────────────────────────────────────
 # graph = React Flow toObject() = {nodes, edges, viewport}. 저장 시 구조 검증은 하지 않는다
 # (미완성 초안 저장 허용). 잘못된 그래프는 /runs/start의 graph_error 게이트가 실행 시 막는다.
