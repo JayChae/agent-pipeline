@@ -25,7 +25,7 @@
 | **4** | 프로덕션 (큐 + 단일 워커) | ⬜ |
 | **5** | 루프 (경계 while + maxIterations) | ⬜ |
 | **6** | 도구 (Agent에 tools attach) | ⬜ |
-| **7** | 프론트 에디터 (+ Pipeline CRUD) | ⬜ |
+| **7** | 프론트 에디터 (Pipeline CRUD API는 ✅ 완료) | ⬜ |
 | 도입 미정 | SSE 타이핑 · 진짜 병렬/durable | 🟡 보류 |
 
 > **백엔드 재디자인(Phase 0·1)은 완료.** 다음에 무엇을 먼저 할지는 **선택**입니다(§다음 우선순위 참고). 프론트(Phase 7)는 당장 안 합니다.
@@ -40,7 +40,7 @@
 
 - [x] **Phase 1 — 입력 계약 검증** — *[Architecture.md §6·§7](./Architecture.md)*
   - **한 일**: `graph.py`에 입력 타입 표 `_TYPE_TO_JSONSCHEMA`(5종: `text`/`paragraph`/`number`/`boolean`/`json`) + import 시 1회 `_check_type_table()`. `schema_from_fields`(inputSchema → JSON Schema) + `validate_inputs`(맞으면 None, 어긋나면 사람이 읽을 오류). `runs.py`의 `_prepare_run`이 **한 트랜잭션에서** 파이프라인 조회 → 입력 검증(422) → Run 생성(유령 Run 방지 + TOCTOU 차단). `validate_graph`가 미지의 입력 타입도 거부(`ALLOWED_INPUT_TYPES`).
-  - **검증**: 잘못된 타입(number 자리에 글자)·필수 누락 입력이 **422**로 거부. 현재 **테스트 38개 전부 통과**.
+  - **검증**: 잘못된 타입(number 자리에 글자)·필수 누락 입력이 **422**로 거부. 현재 **테스트 51개 전부 통과**.
 
 > **알아둘 점(버그 아님)**: `validate_inputs`는 요청 inputs만 검사하고, 실행 시 `build_deps`는 `sampleInputs`를 병합한다 → *샘플값에만 있는 필수 필드*는 422가 난다(프로덕션 관점에선 올바른 엄격 동작). 플레이그라운드에서 샘플값 실행을 허용할지는 Phase 7에서 결정. ([Architecture.md §6](./Architecture.md))
 
@@ -48,12 +48,13 @@
 
 ## ▶ 다음 우선순위 (무엇을 먼저 할지 — 골라서 진행)
 
-> 아래는 모두 "나중"으로 합의된 백로그입니다. **추천 다음**: 백엔드만으로 가능한 **Pipeline CRUD API**(파이프라인 저장/로드, 프론트 선행) → 그 다음 기능 노드(라우터/서브플로우)는 수요에 따라. 급한 것부터 `- [ ]`를 집어 진행하세요.
+> 아래는 모두 "나중"으로 합의된 백로그입니다. **Pipeline CRUD API는 ✅ 완료**(맨 아래) → 그 다음 기능 노드(라우터/서브플로우)는 수요에 따라. 급한 것부터 `- [ ]`를 집어 진행하세요.
 
-- [ ] **(선행 후보) Pipeline CRUD API** — *[Architecture.md §6](./Architecture.md)*
-  - **할 일**: `/api/pipelines` 라우트(GET 목록·POST·GET/{id}·PUT/{id}·DELETE/{id}). 그래프(`toObject()` = `{nodes, edges, viewport}`)를 `Pipeline.graph`에 저장·복원.
-  - **방법**: `app/pipelines.py` 라우터 + `schemas.py`에 요청/응답 모델 + `main.py`에 `include_router`. 저장 시 런타임 필드(`status`/`output`) 제외(설계만 저장).
-  - **검증**: 파이프라인 저장 후 조회 → 그대로 복원. (현재 테스트는 Pipeline 행을 직접 삽입 중 → 이 라우트로 대체 가능.)
+- [x] **(선행 후보) Pipeline CRUD API** — *[Architecture.md §6](./Architecture.md)*
+  - **한 일**: `/api/pipelines` 라우트(GET 목록·POST·GET/{id}·PUT/{id}·DELETE/{id}). 그래프(`toObject()` = `{nodes, edges, viewport}`)를 `Pipeline.graph`에 저장·복원. `app/pipelines.py` 라우터 + `schemas.py` 요청/응답 모델 4개 + `main.py` `include_router`.
+  - **두 결정**: ① **저장 시 검증 안 함**(미완성 초안 허용 — 구조 게이트는 `/runs/start`에 그대로). ② **soft delete**(`Pipeline.deleted_at`) — 실행 이력 FK 보존 + FK 500 차단. 목록·조회·실행은 `deleted_at IS NULL`만. soft-deleted 실행 차단 가드 1줄을 `runs.py._prepare_run`에 추가.
+  - **검증**: ✅ `test_api_pipelines.py` 11개(저장↔복원·404·목록 제외·부분 수정·description 비우기·무변경 PUT·null graph·soft delete·실행 차단). 전체 **51개 통과**.
+  - **⚠️ 1회 마이그레이션**: `deleted_at` 컬럼 추가 → `create_all()`은 기존 테이블에 컬럼을 못 붙이므로 로컬 `dev.db`를 한 번 삭제(운영 데이터 없음, Alembic 불필요).
 
 - [ ] **Phase 2 — 라우터 (조건 분기)** — *[Architecture.md §4·§7](./Architecture.md)*
   - **할 일**: Router 노드 + `EXCLUDED` 값 전파로 "충분하면 A, 부족하면 B" 갈림길. `topo_sort` 불변.

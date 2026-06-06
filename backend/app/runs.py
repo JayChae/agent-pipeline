@@ -82,7 +82,9 @@ def _prepare_run(pipeline_id: int, inputs: dict) -> tuple[int, dict]:
     """
     with Session(engine) as s:                          # 짧은 세션 = 한 트랜잭션
         pipeline = s.get(Pipeline, pipeline_id)
-        if pipeline is None:
+        # soft-deleted 파이프라인은 "없는 것"으로 취급 — 삭제된 워크플로우로 새 실행을 시작할 수 없다.
+        # (기존 Run의 FK는 그대로 유지되므로 감사 기록엔 영향 없음.)
+        if pipeline is None or pipeline.deleted_at is not None:
             raise HTTPException(status_code=404, detail="pipeline을 찾을 수 없습니다.")
         # graph 컬럼이 NULL이어도 None 대신 빈 그래프로 둔다(존재하는데 404로 오인하지 않게 —
         # 실행 시 validate_graph가 '빈 그래프'로 명확히 거부한다).

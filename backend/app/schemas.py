@@ -4,9 +4,10 @@ DB 테이블(models.py)과 분리합니다: 테이블은 "저장 형태", 여기
 프론트(axios)가 의존하는 계약이라 필드를 함부로 바꾸지 않습니다.
 """
 
+from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class RunStartRequest(BaseModel):
@@ -50,3 +51,45 @@ class RunStatusResponse(BaseModel):
     total_cost: float
     nodes: dict[str, NodeState]       # {node_id: NodeState} — since 이후 바뀐 노드만(없으면 전체)
     cursor: int                       # 받은 이벤트 중 가장 큰 seq → 다음 폴링의 since로 넘긴다
+
+
+# ── Pipeline CRUD (§6) ────────────────────────────────────────────────────────
+# graph = React Flow toObject() = {nodes, edges, viewport}. 저장 시 구조 검증은 하지 않는다
+# (미완성 초안 저장 허용). 잘못된 그래프는 /runs/start의 graph_error 게이트가 실행 시 막는다.
+
+class PipelineCreateRequest(BaseModel):
+    """POST /api/pipelines 의 바디 — 새 파이프라인 생성."""
+
+    name: str
+    description: str | None = None
+    graph: dict                       # {nodes, edges, viewport}
+
+
+class PipelineUpdateRequest(BaseModel):
+    """PUT /api/pipelines/{id} 의 바디 — 보낸 필드만 수정(부분 업데이트)."""
+
+    name: str | None = None
+    description: str | None = None
+    graph: dict | None = None
+
+
+class PipelineSummary(BaseModel):
+    """GET /api/pipelines 목록의 한 행 — 그래프는 빼고 가볍게(목록 화면용)."""
+
+    # ORM Pipeline 행(또는 컬럼 Row)에서 속성으로 바로 검증 → model_validate(p)로 매핑(손수 복사 제거).
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PipelineResponse(PipelineSummary):
+    """단건 조회/생성/수정 응답 — 요약 + 그래프 전체.
+
+    graph는 보통 dict지만, DB의 graph 컬럼이 nullable이라(직접 삽입된 옛 행 등) None일 수
+    있다 → None을 허용해 그런 행 조회가 500나지 않게 한다(runs.py가 NULL graph를 다루는 것과 같은 취지)."""
+
+    graph: dict | None = None

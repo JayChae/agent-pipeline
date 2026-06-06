@@ -26,7 +26,7 @@
 | **4** | 프로덕션(자동 실행) — 큐(Run 재사용) + 단일 워커 + graph 스냅샷 | ⬜ 계획 (§13) |
 | **5** | 루프 — Loop 노드 + 경계 while + maxIterations | ⬜ 계획 (§4·§7) |
 | **6** | 도구 — Agent에 tools attach (`data.tools` + TOOL_REGISTRY) | ⬜ 계획 (§4) |
-| **7** | 프론트 에디터 — 커스텀 노드 + 폼 스키마 빌더 + Pipeline CRUD | ⬜ 계획 (§8) |
+| **7** | 프론트 에디터 — 커스텀 노드 + 폼 스키마 빌더 + ~~Pipeline CRUD~~(API ✅ §6) | ⬜ 계획 (§8) |
 
 > 본문에서 **✅ 구현됨 / ⬜ 계획**을 명시합니다. 계획 항목은 "어떻게 얹힐지"까지 설계해 두되 코드엔 아직 없습니다.
 > 개발 순서·체크리스트는 [TODO.md](./TODO.md)에 있습니다.
@@ -50,7 +50,7 @@
 
 ```
 [브라우저]                                   [FastAPI 서버]
-React + @xyflow/react 캔버스                  /api/pipelines    (CRUD ⬜ Phase 7)
+React + @xyflow/react 캔버스                  /api/pipelines    (CRUD ✅ soft delete)
   ├ 좌: 노드 팔레트(드래그)  POST graph+inputs  /api/runs/start   (입력검증→run_id 즉시 반환, 백그라운드 실행)
   ├ 중: 캔버스(노드 연결)   ─────────────────▶  /api/runs         (실행 이력 ⬜)
   └ 우: 속성 패널(노드 편집)  ◀──1초 폴링(GET)──  /api/runs/{id}    (노드별 상태/결과)
@@ -138,6 +138,7 @@ agent-system/
 │  │  ├─ db.py              # 엔진 + create_all + PRAGMA(WAL·busy_timeout·FK)        ✅
 │  │  ├─ schemas.py         # 요청/응답 Pydantic 모델 (RunStartRequest.inputs 등)    ✅
 │  │  ├─ runs.py            # /api/runs/* (입력검증→백그라운드 실행·증분 폴링·취소·타임아웃) ✅
+│  │  ├─ pipelines.py       # /api/pipelines/* (CRUD — 그래프 저장·복원 + soft delete)   ✅
 │  │  ├─ executor.py        # execute(graph, inputs, emit, …) seam + run_node 분기   ✅
 │  │  ├─ graph.py           # validate_graph·topo_sort·build_deps·gather_upstream
 │  │  │                     #   + schema_from_fields·validate_inputs(입력계약) + 타입표 ✅
@@ -146,7 +147,7 @@ agent-system/
 │  │  ├─ runlog.py          # emit = LogEvent 1행 기록 + seq 채번 + run 합계 누적      ✅
 │  │  └─ run_cli.py         # 눈으로 확인용 CLI 러너(하드코딩 그래프 end-to-end)        ✅
 │  │  # (계획) flatten_graph(§7-Subflow)·router/loop 핸들러는 위 파일에 함수로 추가
-│  ├─ tests/                # 38개 통과 (graph·agent_factory·executor·api_runs)        ✅
+│  ├─ tests/                # 51개 통과 (graph·agent_factory·executor·api_runs·api_pipelines) ✅
 │  ├─ .env.example          # ANTHROPIC_API_KEY=, OPENAI_API_KEY=, RUN_TIMEOUT_SECONDS=
 │  └─ pyproject.toml        # 의존성
 ├─ frontend/                # ⬜ Phase 7 — 현재 빈 Vite 스캐폴드
@@ -260,6 +261,7 @@ class Pipeline(SQLModel, table=True):       # 저장된 워크플로우
     graph: dict = Field(sa_column=Column(JSON))   # toObject() = {nodes, edges, viewport}
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    deleted_at: datetime | None = None            # soft delete — NULL=활성, 값=삭제됨(이력 FK 보존)
 
 class Run(SQLModel, table=True):            # 1회 실행
     id: int | None = Field(default=None, primary_key=True)
@@ -302,12 +304,14 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 | POST   | `/api/runs/start`     | **구조·입력 검증(422) → Run 생성 → executor 백그라운드 시작 → `{run_id}` 즉시 반환.** 바디 `{ pipeline_id, inputs }` | ✅ |
 | GET    | `/api/runs/{id}`      | **폴링**: run 상태 + 노드별 최신 상태/출력. **증분**: `?since=<seq>`면 이후 바뀐 노드만 + `cursor`        | ✅ |
 | POST   | `/api/runs/{id}/cancel` | 실행 중 백그라운드 task를 `task.cancel()`. 멱등                                                       | ✅ |
-| —      | `/api/pipelines` CRUD | Pipeline 목록/생성/조회/수정/삭제 (`toObject()` JSON 저장·복원)                                       | ⬜ Phase 7 |
+| GET/POST/PUT/DELETE | `/api/pipelines`(`/{id}`) | Pipeline 목록(요약)/생성/조회/수정/삭제. graph(`toObject()`) 저장·복원. **삭제는 soft delete**(`deleted_at`) | ✅ |
 | GET    | `/api/runs`, `/api/runs/{id}/logs` | 실행 이력 / 과거 run 재생(seq 정렬)                                                       | ⬜ Phase 7 |
 
 > **구조·입력 계약(✅)**: `start_run` → `_prepare_run`이 **한 세션(=한 트랜잭션)에서** 파이프라인 조회(없으면 404) → **`graph_error(graph)` 구조 검사(422)** → `validate_inputs(graph, inputs)` 입력 검사(422) → Run 생성을 처리한다. 구조 검사를 입력보다 **먼저** 두는 이유: 그래프가 망가지면 `validate_inputs`가 None(검증 스킵)을 돌려주므로, 구조 검사가 그 빈틈의 게이트다. 둘 다 **Run을 만들기 전에** 422로 거부(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단). `graph_error`는 `execute()`가 직접 쓰는 raise 스타일 `validate_graph`를 `validate_inputs`와 같은 '문자열 or None' 모양으로 감싼 HTTP 입구용 어댑터다 — 검증 규칙은 `validate_graph` 한곳에만 있고, `execute()`의 내부 `validate_graph`는 그대로 둔다(§13 워커 자기방어 = 시작 검증은 '추가'지 대체가 아님).
 >
-> **(⬜ Phase 7 TODO)** 권위 있는 구조 게이트는 Pipeline CRUD **저장 시점**으로 옮긴다(같은 `graph_error` 재사용) → 잘못된 그래프가 아예 저장되지 않게 한다. 그러면 이 start 게이트는 백업(belt-and-suspenders)이 된다.
+> **(결정 — 느슨한 저장)** Pipeline CRUD(`POST`/`PUT`)는 그래프를 **검증 없이** 저장한다 — 에디터(Phase 7)에서 노드를 하나씩 놓는 **미완성 초안 저장**을 허용하기 위함. 따라서 구조 게이트는 **`/runs/start`(실행 시점)에 그대로 둔다**. 잘못된 그래프는 *저장은 되지만 실행은 422로 막힌다*. 저장 시점 검증(`graph_error` 재사용)은 에디터의 **'발행(publish)' 단계**가 생길 때 다시 검토한다(현재 ⬜ 보류).
+>
+> **(소프트 삭제)** `DELETE /api/pipelines/{id}`는 행을 지우지 않고 `Pipeline.deleted_at`만 찍는다 → `Run.pipeline_id`(실행 이력) FK가 유지돼 감사 기록이 보존되고 FK 위반 500도 차단된다. 목록·조회·실행(`/runs/start`)은 `deleted_at IS NULL`만 본다.
 >
 > **주의**: `validate_inputs`는 **요청 inputs**만 본다. 실행 시 `build_deps`는 `sampleInputs`를 깔고 inputs로 덮어 병합한다(§7). 즉 *샘플값에만 있는 필수 필드*는 422가 난다 — 프로덕션에선 외부 호출자가 필수값을 직접 보내야 하므로 **올바른(엄격) 동작**. 플레이그라운드에서 샘플값으로도 돌리려면 그 UI를 만들 때 정한다(Phase 7).
 
@@ -453,9 +457,9 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 | **4** | **프로덕션** (Run에 `graph_snapshot`/`pending`[Alembic 1회] + `app/worker.py` 단일 워커 + 내부 API 키) | enqueue된 pending을 워커가 done으로 마감 | ⬜ |
 | **5** | **루프** (Loop 노드 + 경계 while + maxIterations + until 미정의 동작 명시) | until 충족/maxIterations 도달로 종료(무한 없음) | ⬜ |
 | **6** | **도구** (`TOOL_REGISTRY` + build_agent attach + delegation 시 usage 합산) | 도구 호출이 토큰에 집계 | ⬜ |
-| **7** | **프론트 에디터** (커스텀 노드 + 폼 스키마 빌더 + Subflow 팔레트 DnD + isValidConnection + Pipeline CRUD + LogsPage) | 비개발자가 직접 조립·편집·실행 | ⬜ |
+| **7** | **프론트 에디터** (커스텀 노드 + 폼 스키마 빌더 + Subflow 팔레트 DnD + isValidConnection + ~~Pipeline CRUD~~[API ✅ §6] + LogsPage) | 비개발자가 직접 조립·편집·실행 | ⬜ |
 
-> **가까운 백엔드 선행 후보**: Phase 7의 일부인 **Pipeline CRUD API(`/api/pipelines`)** 는 백엔드만으로 먼저 만들 수 있다(현재 테스트는 Pipeline 행을 직접 삽입). 프론트보다 먼저 떼어내도 좋다.
+> **백엔드 선행 후보 → ✅ 완료**: Phase 7의 일부인 **Pipeline CRUD API(`/api/pipelines`)** 를 프론트보다 먼저 백엔드만으로 떼어내 구현했다(§6). `test_api_pipelines.py`가 API로 직접 검증한다(전엔 Pipeline 행을 직접 삽입했었다). 남은 Phase 7은 이 API를 쓰는 **프론트 에디터**다.
 
 ### 도입 미정 (필요성 확인 후) 🟡
 
@@ -482,7 +486,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 ## 12. 검증 방법 (end-to-end)
 
 1. **백엔드 기동**: `cd backend && uvicorn app.main:app --reload`. `/docs` 라우트 + 시작 시 `dev.db`·3테이블·WAL 생성 확인.
-2. **단위/통합**: `pytest` (현재 **38개 통과**). 핵심: `build_deps`(샘플⊕실행 입력), `validate_inputs`(타입·필수 거부), `gather_upstream`(label 집계), end-to-end(`run_cli`의 SAMPLE_GRAPH).
+2. **단위/통합**: `pytest` (현재 **51개 통과**). 핵심: `build_deps`(샘플⊕실행 입력), `validate_inputs`(타입·필수 거부), `gather_upstream`(label 집계), Pipeline CRUD(`api_pipelines`: 저장↔복원·부분수정·null graph·soft delete), end-to-end(`run_cli`의 SAMPLE_GRAPH).
 3. **눈으로 확인**: `python -m app.run_cli test` → Input→Agent→Output이 `running→done`으로 흐르고 `final_result`(재질문 dict) 출력(API 키 없이 TestModel).
 4. **입력 계약**: `/runs/start`에 *number 자리에 글자* / *필수 누락* 입력 → **422 거부** 확인.
 5. **실행(폴링)**: 얇은 답변으로 Run → ~1초 폴링으로 노드 `running→done`, 출력이 스키마 검증 통과, `final_result`가 합리적.

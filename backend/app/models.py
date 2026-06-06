@@ -31,6 +31,9 @@ class Pipeline(SQLModel, table=True):       # 저장된 워크플로우
     graph: dict = Field(sa_column=Column(JSON))   # {nodes, edges, viewport}
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+    # soft delete 마커: NULL이면 활성, 값이 있으면 "삭제됨". 행을 실제로 지우지 않아
+    # Run.pipeline_id FK(실행 이력)가 유지되고, 목록/조회는 NULL인 것만 보여준다.
+    deleted_at: datetime | None = Field(default=None)
 
 
 class Run(SQLModel, table=True):            # 1회 실행
