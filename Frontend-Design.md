@@ -6,7 +6,7 @@
 
 | 항목      | 내용                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| 문서 상태 | **프론트 설계(제안) — 구현 전.** Architecture.md Phase 7에 해당. 단, 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)는 **이미 구현·테스트 완료**(전체 54개 통과) |
+| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1단계(셋업)는 구현·검증 완료**(§2). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
 | 작성일    | 2026-06-06                                                           |
 | 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 빈 Vite 스캐폴드 |
 | 핵심 원칙 | **shadcn 최대 활용 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** |
@@ -85,6 +85,7 @@
    - Tailwind **v4** + React **19** 조합이라 최신 CLI 필요: `pnpm dlx shadcn@latest init`.
    - `@/` 별칭을 위해 (ⓐ) `tsconfig.json`·`tsconfig.app.json`에 `"paths": { "@/*": ["./src/*"] }`, (ⓑ) `vite.config.ts`에 `resolve.alias` 추가, (ⓒ) `@types/node`는 이미 있으니 `path` 사용 가능.
    - 필요한 컴포넌트만 추가: `button card input textarea select switch label sheet badge sonner dialog dropdown-menu tabs`.
+   - ✅ **실제 구현(1단계)**: `shadcn@latest`가 **4.10(프리셋 방식)**이라 `--base-color` 옵션이 없어졌다 → `pnpm dlx shadcn@latest init --template vite --base radix --preset nova`로 진행(Nova=lucide 아이콘). 별칭은 **TS6에서 `baseUrl`이 deprecated**(TS7에서 제거 예정)라 `baseUrl` 없이 **`paths`만** 둔다(`paths`는 tsconfig 위치 기준으로 해석돼 정상 작동). 프리셋이 `radix-ui`·`lucide-react`·`tw-animate-css`·`class-variance-authority`·`next-themes`(sonner용)·`@fontsource-variable/geist`까지 설치 — Geist는 안 쓰므로 import 제거하고 `--font-sans`는 DESIGN 폴백으로 교체(§2-3).
 2. **`@xyflow/react` CSS** — `main.tsx`에서 `import '@xyflow/react/dist/style.css'` **필수**(없으면 노드가 안 보인다 — §13 함정).
 
 ### 2-3. 디자인 토큰 심기 (DESIGN.md → Tailwind v4 `@theme`)
@@ -121,6 +122,8 @@ Tailwind v4는 `@theme`에 CSS 변수를 선언하면 `bg-brand-green` 같은 �
 > **shadcn 색 토큰과의 연결** — shadcn은 `--primary`, `--background` 등 자기 변수를 쓴다. `init` 후 생성되는 `:root` 블록에서
 > `--primary: var(--color-brand-green)`, `--primary-foreground: #001e2b`(on-primary), `--background: #ffffff`처럼 **DESIGN.md 값으로 덮어쓰면** 모든 shadcn 컴포넌트가 자동으로 MongoDB 톤이 된다.
 > **버튼은 pill** — DESIGN.md의 "버튼은 항상 `{rounded.full}`" 규칙에 맞춰 Button 기본 클래스에 `rounded-full`을 더한다.
+
+> ✅ **실제 적용(1단계)** — `init`(radix-nova)이 만든 `index.css`는 위 그림보다 복잡하다: `@import "tailwindcss"` + `tw-animate-css` + `shadcn/tailwind.css`, **`@theme inline`** 블록(색을 `var(--*)`로 매핑 + OKLCH 중립색), `:root`/`.dark`. 그래서 토큰은 **생성물 위에 병합**했다 — ⓐ 위 브랜드/상태색은 **별도의 plain `@theme {}` 블록**으로 추가(plain이라야 `--color-brand-green`이 `:root` 변수로 emit돼서 `--primary: var(--color-brand-green)` 참조가 작동), ⓑ 생성된 `:root`에서 `--primary`/`--primary-foreground`/`--background` **3줄만** 덮어쓰기, ⓒ `@theme inline`의 `--font-sans`(Geist)를 DESIGN 폴백 스택으로 교체 + 안 쓰는 geist `@import` 제거. 버튼 pill은 base 클래스의 `rounded-lg`→`rounded-full`(⚠ Tailwind v4에서 `rounded-full`은 `9999px`가 아니라 `calc(infinity*1px)`로 출력 — `border-radius:3.40282e38px`).
 
 ---
 

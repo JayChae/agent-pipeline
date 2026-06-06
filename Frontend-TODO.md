@@ -17,7 +17,7 @@
 
 | 단계 | 내용 | 확인 방법(검증) | 상태 |
 | --- | --- | --- | --- |
-| **1** | 셋업 (shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS) | `bg-brand-green` 버튼이 초록 pill로 보임 | ⬜ |
+| **1** | 셋업 (shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS) | `bg-brand-green` 버튼이 초록 pill로 보임 | ✅ |
 | **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ⬜ |
 | **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ⬜ |
 | **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ⬜ |
@@ -46,7 +46,7 @@
 
 > [Frontend-Design.md §13](./Frontend-Design.md) — 한 줄이라도 어기면 "노드가 안 보임 / 무한 리렌더 / 입력 중 노드가 끌려감" 같은 입문자 킬러 버그가 납니다. 해당 단계에서 다시 확인하세요.
 
-- [ ] `import '@xyflow/react/dist/style.css'` (없으면 노드 안 보임) — 1단계
+- [x] `import '@xyflow/react/dist/style.css'` (없으면 노드 안 보임) — 1단계
 - [ ] `nodeTypes`는 **모듈 스코프 상수**(`nodeTypes.ts`). 컴포넌트 안에서 만들면 무한 리렌더 — 3단계
 - [ ] 훅(`useReactFlow`/`updateNodeData`/`screenToFlowPosition`)은 전부 `<ReactFlowProvider>` 안에서 — 3단계
 - [ ] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
@@ -64,12 +64,12 @@
 
 - **할 일**: 빈 스캐폴드에 shadcn/ui를 깔고, `@/` 경로 별칭을 연결하고, DESIGN.md 색을 Tailwind v4 `@theme`에 심고, React Flow CSS를 import한다.
 - **방법**:
-  - [ ] **shadcn init** — `pnpm dlx shadcn@latest init` (Tailwind v4 + React 19 조합이라 **최신 CLI** 필요).
-  - [ ] **`@/` 별칭 3곳** — (ⓐ) `tsconfig.json`·`tsconfig.app.json`에 `"paths": { "@/*": ["./src/*"] }` (ⓑ) `vite.config.ts`에 `resolve.alias` 추가 (ⓒ) `@types/node`는 이미 있으니 `path` 사용 가능.
-  - [ ] **컴포넌트 추가** — `button card input textarea select switch label sheet badge sonner dialog dropdown-menu tabs`.
-  - [ ] **RF CSS** — `main.tsx`에 `import '@xyflow/react/dist/style.css'` (⚠ 없으면 노드가 안 보임 — §0).
-  - [ ] **디자인 토큰** — `index.css`의 `@theme`에 DESIGN.md 색/모서리 심기([Frontend-Design.md §2-3](./Frontend-Design.md) 코드 그대로: brand-green·teal-deep·status색·`--radius-card`).
-  - [ ] **shadcn 변수 덮어쓰기** — `:root`에서 `--primary: var(--color-brand-green)`, `--primary-foreground: #001e2b`, `--background: #ffffff` + Button 기본 클래스에 `rounded-full`(DESIGN.md "버튼은 항상 pill").
+  - [x] **shadcn init** — `pnpm dlx shadcn@latest init` (Tailwind v4 + React 19 조합이라 **최신 CLI** 필요). ⚠ 실제 latest=4.10(프리셋 방식)이라 `--base radix --preset nova`로 진행.
+  - [x] **`@/` 별칭 3곳** — (ⓐ) `tsconfig.json`·`tsconfig.app.json`에 `"paths": { "@/*": ["./src/*"] }` (ⓑ) `vite.config.ts`에 `resolve.alias` 추가 (ⓒ) `@types/node`는 이미 있으니 `path` 사용 가능. ⚠ TS6는 `baseUrl` deprecated → `paths`만 사용.
+  - [x] **컴포넌트 추가** — `button card input textarea select switch label sheet badge sonner dialog dropdown-menu tabs`.
+  - [x] **RF CSS** — `main.tsx`에 `import '@xyflow/react/dist/style.css'` (⚠ 없으면 노드가 안 보임 — §0).
+  - [x] **디자인 토큰** — `index.css`의 `@theme`에 DESIGN.md 색/모서리 심기([Frontend-Design.md §2-3](./Frontend-Design.md) 코드 그대로: brand-green·teal-deep·status색·`--radius-card`).
+  - [x] **shadcn 변수 덮어쓰기** — `:root`에서 `--primary: var(--color-brand-green)`, `--primary-foreground: #001e2b`, `--background: #ffffff` + Button 기본 클래스에 `rounded-full`(DESIGN.md "버튼은 항상 pill").
 - **검증**: 아무 화면에나 `<Button className="bg-brand-green">`을 띄웠을 때 **초록 pill 버튼**으로 보이면 토큰·shadcn·별칭이 모두 연결된 것.
 
 ---
