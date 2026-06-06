@@ -24,14 +24,16 @@ class NodeDeps:
     # {questionId, questionText}(§4)도 그대로 들어올 수 있어, 아래 헬퍼가 둘 다 받는다.
     questionnaire: list[dict]                                # {id|questionId, question|questionText}
     answers: dict[str, str]                                  # {questionId: answerText}
-    upstream: dict[str, dict] = field(default_factory=dict)  # {nodeLabel: 그 노드 출력dict}
+    upstream: dict[str, dict | str] = field(default_factory=dict)  # {nodeLabel: 출력(dict 또는 텍스트str)}
 
 
-def _question_id(q: dict) -> str | None:
+def question_id_of(q: dict) -> str | None:
+    """질문 dict에서 id를 읽는다(정규 계약 {id} 또는 UI 표기 {questionId} 모두 수용)."""
     return q.get("id") or q.get("questionId")
 
 
-def _question_text(q: dict) -> str:
+def question_text_of(q: dict) -> str:
+    """질문 dict에서 질문 텍스트를 읽는다(정규 {question} 또는 UI {questionText} 수용)."""
     return q.get("question") or q.get("questionText") or "(질문 없음)"
 
 
@@ -86,11 +88,11 @@ def build_agent(data: dict) -> Agent:
         d = ctx.deps
         questions = d.questionnaire
         if question_id:                              # 질문 필터: 이 질문 하나만
-            questions = [q for q in questions if _question_id(q) == question_id]
+            questions = [q for q in questions if question_id_of(q) == question_id]
         lines = ["[질문지와 답변]"]
         for q in questions:
-            answer = d.answers.get(_question_id(q), "(미응답)")
-            lines.append(f"- {_question_text(q)}\n  답변: {answer}")
+            answer = d.answers.get(question_id_of(q), "(미응답)")
+            lines.append(f"- {question_text_of(q)}\n  답변: {answer}")
         if d.upstream:                               # 앞 노드 출력(fan-in이면 여러 개)
             lines.append("\n[이전 단계 결과]")
             for label, out in d.upstream.items():

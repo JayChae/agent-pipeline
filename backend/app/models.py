@@ -9,6 +9,13 @@ STATUS_RUNNING = "running"
 STATUS_DONE = "done"
 STATUS_ERROR = "error"
 
+# LogEvent.event이 가질 수 있는 값(기록의 "종류"). status(노드의 "상태")와 글자가
+# 겹치기도 하지만 의미가 다릅니다: event는 "무슨 종류의 기록인가",
+# status는 data 안의 "노드가 지금 어떤 상태인가". 둘 다 한곳에서 정의해 오타를 막습니다.
+EVENT_NODE_STATUS = "node_status"   # 노드 상태 변화(running/done) 기록
+EVENT_DONE = "done"                 # Agent 실행 완료 + 요약지표(토큰·비용 등)
+EVENT_ERROR = "error"               # 노드 실행 중 예외
+
 
 def utc_now() -> datetime:
     # SQLite는 타임존을 저장하지 못해(읽으면 naive로 돌아옴) tz가 섞이면 비교 시

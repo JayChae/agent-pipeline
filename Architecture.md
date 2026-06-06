@@ -109,9 +109,10 @@ agent-system/
 │  │  ├─ models.py          # SQLModel: Pipeline / Run / LogEvent
 │  │  ├─ db.py              # 엔진 + 세션 + 시작 시 create_all + PRAGMA journal_mode=WAL
 │  │  ├─ schemas.py         # 요청/응답 Pydantic 모델
-│  │  ├─ executor.py        # execute(graph, inputs) seam + 노드 루프 + emit
-│  │  ├─ graph.py           # 위상정렬(Kahn) + 사이클 검출 + upstream 수집
+│  │  ├─ executor.py        # execute(graph, inputs, emit) seam + 노드 루프(run_node 분기)
+│  │  ├─ graph.py           # validate_graph + 위상정렬(Kahn) + 사이클 검출 + upstream 수집 + build_deps
 │  │  ├─ agent_factory.py   # node.data -> pydantic_ai.Agent (범용 빌드 + JSON 스키마→validator)
+│  │  ├─ metrics.py         # Agent 결과 -> 요약지표(토큰·비용·재시도) 추출. 순수함수, DB 무관
 │  │  └─ runlog.py          # 노드 상태 LogEvent 기록 + seq 채번 (폴링이 읽는 상태). SSE는 나중 단계
 │  ├─ .env.example          # ANTHROPIC_API_KEY=, OPENAI_API_KEY=
 │  └─ pyproject.toml        # 의존성
@@ -180,11 +181,11 @@ agent-system/
   - `deps`(질문지+답변+**상류 출력**) — `deps_type`(`NodeDeps`)에 담아 **하나의 `@agent.system_prompt(ctx)`로 사람이 읽기 좋은 블록으로 주입**(프롬프트 문자열에 박지 않음). 구현은 §7.
   - 상류 노드 출력 — `gather_upstream_outputs`(직속 상류=들어오는 엣지의 출발 노드)로 모아 `deps.upstream`에 실음. 선형 체인에선 "바로 앞 노드 1개", **합치기(fan-in) 노드에선 들어오는 엣지 수만큼 여러 개**(예: 통합검수 에이전트가 갈래 5개 출력을 한꺼번에 받음). **`upstream` 키는 label이므로 label이 겹치면 한 갈래 출력이 조용히 덮어써진다 → `validate_graph`가 Agent 노드 label 고유성을 강제(중복 시 ValueError).**
   - (선택) `questionId` — 노드가 **특정 질문 하나에만 집중**하게 하는 필터. 설정하면 deps의 질문지·답변을 그 질문만 남겨 주입, 비우면 전체(예: 통합검수). 갈래 파이프(아래)의 핵심 장치.
-  - 우 패널 systemPrompt(=task 지시)는 `Agent(system_prompt=...)`로 **따로** → 사용자 프롬프트엔 "무엇을 하라"만, 데이터 나열은 deps가 담당.
+  - 우 패널 systemPrompt(=task 지시)는 `Agent(system_prompt=...)`로 **따로** → 사용자 프롬프트엔 "무엇을 하라"만, 데이터 나열은 deps가 담당. **사용자 프롬프트는 `node.data.userPrompt`(선택)에서 가져오고, 비우면 기본 트리거 문구로 폴백**(A3 확정 — systemPrompt가 역할을, deps가 데이터를 담으므로 userPrompt는 얇아도 됨).
 - **출력(타입 지정)**: 우 패널에서 **출력 스키마를 JSON으로 정의** → `StructuredDict(json_schema)`로 빌드. StructuredDict는
   스스로 검증하지 않으므로(공식문서: 받은 JSON을 검증하지 않음), **같은 JSON 스키마로 `@agent.output_validator`를 만들어 `jsonschema.validate(data, schema)`로 검증**하고
   실패 시 `ModelRetry`로 재시도(`retries`)한다 → JSON 스키마 1개가 "모델 지시 + 결과 검증" 둘 다 담당. node id 키로 `outputs`에 저장.
-- **우 패널 설정**: label / **model 드롭다운** / systemPrompt / outputSchema(JSON) / retries / **(선택) questionId 드롭다운**. — 노드 설정 = 이게 전부.
+- **우 패널 설정**: label / **model 드롭다운** / systemPrompt / **(선택) userPrompt** / outputSchema(JSON) / retries / **(선택) questionId 드롭다운**. — 노드 설정 = 이게 전부.
   - model 후보: `anthropic:claude-sonnet-4-6`, `anthropic:claude-opus-4-8`, `anthropic:claude-haiku-4-5`, `openai-chat:<보유 모델 id>`.
   - **questionId**: Input 노드의 질문 목록에서 고른다. 설정 시 이 에이전트는 그 질문·답변만 본다(나머지 질문은 deps에서 제외). 통합/집계 에이전트는 비워서 전체를 보게 한다. — 노드 타입은 그대로 1종, **설정만으로 "질문별 담당"을 표현**.
 - **역할은 설정으로 정의** (예시 — 프롬프트+스키마만 다르게 두면 됨):
@@ -267,7 +268,7 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 > **외래키 — `PRAGMA foreign_keys=ON` 필수** (A1 구현 시 확인): SQLite는 FK가 **기본 OFF**라, `foreign_key=` 선언만으로는 강제되지 않는다(없는 `pipeline_id`로도 Run이 들어감). 연결마다 `PRAGMA foreign_keys=ON`을 켜야 실제로 강제된다(§7, db.py의 connect 리스너).
 
 > **로그 입자**: MVP(폴링)는 노드별 **상태(running/done)·최종 출력**과 **요약 지표**를 LogEvent로 남긴다 → 노드당 몇 행(행 폭증 없음).
-> `done` 이벤트의 `data`에 `{ output, tokens, cost, duration_ms, attempts }`를 함께 기록한다(토큰은 Pydantic AI `result.usage()`에서, attempts는 output_validator 재시도 횟수). run 합계는 Run.`total_tokens`·`total_cost`로 적재 → 이력 목록에서 run별 비용을 한눈에.
+> `done` 이벤트의 `data`에 `{ status, output, tokens, cost, duration_ms, attempts }`를 함께 기록한다(토큰은 Pydantic AI **`result.usage`**(v1.106에서 메서드 아닌 **속성**, A3 확정)의 `total_tokens`에서, 비용은 `genai_prices.calc_price`로, attempts는 메시지 기록의 `RetryPromptPart` 개수 +1). run 합계는 Run.`total_tokens`·`total_cost`로 적재 → 이력 목록에서 run별 비용을 한눈에. (`done` data에 `status:"done"`을 함께 실어 폴링이 모든 노드에서 `data.status`로 상태를 균일하게 읽게 함, A3 확정.)
 > 폴링·재생 모두 이 행을 읽어 같은 화면(**자체 LogsPage**)을 그린다 → **모든 로그·비용 관리가 이 사이트 안에서** 끝난다(외부 서비스 불필요). (토큰 *델타* 저장은 SSE 타이핑 단계에서만, 그때도 노드 종료 시 최종 텍스트 1행만.)
 
 ---
@@ -292,30 +293,33 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 
 ```python
 # graph.py — UI 데이터를 그대로 소비
-def validate_graph(graph) -> None:           # 실행 전 최소 검증: Input 1개·Output 1개 존재, 빈 그래프 거부, Agent label 고유(fan-in 덮어쓰기 방지). 위반 시 ValueError(명확한 메시지)
+def validate_graph(graph) -> None:           # 실행 전 최소 검증: Input 1개·Output 1개 존재, 빈 그래프 거부, Agent label 고유(fan-in 덮어쓰기 방지), 모든 엣지 양끝이 실제 노드(끊긴 엣지 거부 — 안 막으면 topo_sort가 KeyError로 죽음). 위반 시 ValueError(명확한 메시지)
 def topo_sort(nodes, edges) -> list[node]:   # Kahn 알고리즘. 사이클이면 ValueError
 
-# executor.py — 단일 seam
-async def execute(graph: dict, inputs: dict, emit):
+# executor.py — 단일 seam. emit 시그니처는 emit(node_id, event, data)(LogEvent 1행).
+# model_override는 테스트/CLI에서 TestModel 주입용(executor가 agent를 내부 생성해
+# 인스턴스 .override가 불가 → agent.run(model=...) 경로, 기본 None=노드 자기 모델). A3 확정.
+async def execute(graph: dict, inputs: dict, emit, model_override=None):
     validate_graph(graph)                                # Input/Output 각 1개 확인 (없으면 명확한 ValueError)
     order = topo_sort(graph["nodes"], graph["edges"])
     deps = build_deps(find_input_node(graph), inputs)   # 질문지 + 답변
     outputs: dict[str, Any] = {}
     for node in order:                                   # 위상정렬 순서대로 노드당 1회
-        upstream = gather_upstream_outputs(node, graph["edges"], outputs)
+        upstream = gather_upstream_outputs(node, graph["edges"], outputs, nodes_by_id)
         try:
-            outputs[node.id] = await run_node(node, deps, upstream, emit)
+            outputs[node["id"]] = await run_node(node, deps, upstream, emit, model_override)
         except Exception as e:                           # 중간 노드 실패
             e.partial_outputs = outputs                  # 지금까지 성공한 노드 출력 보존(부분 결과)
-            e.failed_node = node.id                       # 어디서 멈췄는지(아래 '실패 마감'이 읽음)
-            await emit(error_frame(node.id, e))          # 그 노드에 error 표시 후
+            e.failed_node = node["id"]                    # 어디서 멈췄는지(아래 '실패 마감'이 읽음)
+            await emit(node["id"], "error", {"message": str(e)})   # 그 노드에 error 표시 후
             raise                                        # 파이프라인 중단(핸들러가 부분결과+error 저장)
-    return outputs[find_output_node(graph).id]           # final_result(정상 종료)
+    return outputs[find_output_node(graph)["id"]]        # final_result(정상 종료)
 ```
 
 `run_node`는 노드 종류로 분기(Input/Agent/Output) → `agent_factory.build_agent(node.data)`로 **범용 Agent**를 생성 →
 MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로 노드 상태(running/done)를 남긴다. 모든 Agent 노드는 동일 엔진으로
 실행되며, 역할 차이는 프롬프트·출력 스키마뿐이다. (반복 없음 → 위상정렬 순서대로 노드당 1회 실행. 토큰 단위 emit은 SSE 단계.)
+종료 시 요약지표(토큰·비용·재시도)는 **`metrics.py`의 순수함수 `compute_metrics(result, model, duration_ms)`**가 뽑는다 — DB 기록(`runlog.py`)과 분리해, **`execute`가 DB 모듈을 거치지 않는 seam 순수성**을 유지(A3 확정). Input 노드 출력은 `None`이라 `deps.upstream`에서 자동 제외되고, Output 노드는 상류 Agent 출력을 `{label: output}`으로 집계해 `final_result`로 반환한다.
 
 **상태 매핑** (MVP는 굵은 3개만, 토큰/툴은 SSE 단계):
 
@@ -354,11 +358,12 @@ MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로
 # 데이터 주입 — 질문지/답변/상류출력을 deps 한 통로로 (역할=프롬프트, 데이터=deps)
 @dataclass
 class NodeDeps:
-    questionnaire: list[dict]   # [{id, question}] — 정규 계약. (UI 패널은 {questionId, questionText}로
-                                #   적으므로(§4) A3 executor의 build_deps seam이 여기서 1번 정규화한다.
-                                #   build_deps가 생기기 전까지는 inject_context가 두 표기를 모두 받아 둔다.)
-    answers: dict[str, str]     # {questionId: answer}
-    upstream: dict[str, dict]   # {nodeLabel: 그 노드의 출력 dict} — 직속 상류
+    questionnaire: list[dict]      # [{id, question}] — 정규 계약. (UI 패널은 {questionId, questionText}로
+                                   #   적으므로(§4) A3 executor의 build_deps seam이 여기서 1번 정규화한다.
+                                   #   inject_context도 두 표기를 모두 받는 헬퍼(question_id_of/question_text_of)를 쓴다.)
+    answers: dict[str, str]        # {questionId: answer}
+    upstream: dict[str, dict | str]  # {nodeLabel: 그 노드의 출력} — 직속 상류. 스키마 출력은 dict,
+                                   #   스키마 없는 텍스트 출력(output_type=str)은 str (A3 확정: dict만 받으면 텍스트 출력이 조용히 소실됨)
 
 question_id = node.data.get("questionId")           # build_agent가 노드 설정에서 캡처(없으면 None=전체)
 
@@ -382,6 +387,8 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 ---
 
 ## 8. 상태/이벤트 계약 (한 곳에서 정의, 어디서나 재사용)
+
+> **상수로 중앙화(A3 확정)**: event 종류(`EVENT_NODE_STATUS`/`EVENT_DONE`/`EVENT_ERROR`)와 status 값(`STATUS_RUNNING`/`STATUS_DONE`/`STATUS_ERROR`)은 **`models.py`에 상수로 정의**한다. 생산자(executor)·소비자(runlog·테스트·향후 폴링)는 **문자열 리터럴 대신 이 상수를 import**해 오타로 인한 조용한 불일치를 막는다.
 
 **이벤트 1개 = LogEvent 행** (같은 모양 → 폴링·재생·향후 SSE가 같은 렌더러를 공유):
 

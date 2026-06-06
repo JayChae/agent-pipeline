@@ -1,0 +1,84 @@
+"""A3 end-to-end 검증 — 하드코딩 graph(Input→Agent→Output)를 실행(§7·§12).
+
+API 키 없이 TestModel을 `execute(..., model_override=...)`로 주입한다(executor가 agent를
+내부 생성하므로 인스턴스 .override는 불가 → 공식 검증된 agent.run(model=...) 경로).
+- 테스트①: 인메모리 emit으로 execute 로직 검증(DB 무관 = seam 순수성).
+- 테스트②: 임시 DB + runlog.make_emit으로 LogEvent 행·Run 합계 적재 검증.
+"""
+
+import asyncio
+
+from pydantic_ai.models.test import TestModel
+from sqlmodel import Session, SQLModel, create_engine, select
+
+from app.executor import execute
+from app.models import (
+    EVENT_DONE,
+    EVENT_NODE_STATUS,
+    STATUS_RUNNING,
+    LogEvent,
+    Pipeline,
+    Run,
+)
+from app.run_cli import SAMPLE_GRAPH as GRAPH  # 그래프 모양은 run_cli와 한 벌 공유(중복 제거)
+from app.run_cli import SAMPLE_INPUTS as INPUTS
+
+
+def test_execute_end_to_end_in_memory_emit():
+    """인메모리 emit: 반환값·running→done·done 지표 키를 검증(DB 없이)."""
+    events = []
+
+    async def emit(node_id, event, data):
+        events.append((node_id, event, data))
+
+    final_result = asyncio.run(
+        execute(GRAPH, INPUTS, emit, model_override=TestModel())
+    )
+
+    # Output은 상류 Agent 출력을 label 키로 집계 → {"재질문생성": {재질문 dict}}.
+    assert "재질문생성" in final_result
+    assert {"missing_info", "followup_questions"} <= final_result["재질문생성"].keys()
+
+    # 노드 시작에 running 행이 있다.
+    assert ("ag", EVENT_NODE_STATUS, {"status": STATUS_RUNNING}) in events
+
+    # Agent 종료 done 행의 data에 요약지표 5종이 모두 있다(§5 검증 기준).
+    done = next(d for (nid, ev, d) in events if nid == "ag" and ev == EVENT_DONE)
+    assert set(done) >= {"output", "tokens", "cost", "duration_ms", "attempts"}
+    assert isinstance(done["cost"], float)
+    assert done["tokens"] > 0  # TestModel도 usage 추정치를 채워줌
+
+
+def test_execute_writes_logevents_and_run_totals(tmp_path, monkeypatch):
+    """임시 DB + make_emit: LogEvent에 running→done 행이 쌓이고 Run 합계가 적재된다."""
+    # runlog가 쓰는 engine을 임시 파일 DB로 교체(dev.db 오염 방지).
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr("app.runlog.engine", engine)
+
+    # Pipeline·Run 1행 준비(FK 충족).
+    with Session(engine) as s:
+        pipe = Pipeline(name="t", graph=GRAPH)
+        s.add(pipe)
+        s.commit()
+        s.refresh(pipe)
+        run = Run(pipeline_id=pipe.id, inputs=INPUTS)
+        s.add(run)
+        s.commit()
+        s.refresh(run)
+        run_id = run.id
+
+    from app.runlog import make_emit  # engine 패치 후 import
+
+    asyncio.run(execute(GRAPH, INPUTS, make_emit(run_id), model_override=TestModel()))
+
+    with Session(engine) as s:
+        logs = s.exec(select(LogEvent).where(LogEvent.run_id == run_id).order_by(LogEvent.seq)).all()
+        events = [(lg.node_id, lg.event) for lg in logs]
+        # Agent 노드의 running 행과 done 행이 모두 있다.
+        assert ("ag", EVENT_NODE_STATUS) in events  # running
+        assert ("ag", EVENT_DONE) in events
+
+        run = s.get(Run, run_id)
+        assert run.total_tokens > 0  # done 이벤트에서 누적됨
+        assert run.total_cost >= 0.0

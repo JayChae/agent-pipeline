@@ -58,10 +58,11 @@
   - **방법**: `agent_factory.py`에 `build_agent(node.data)` — 모델 문자열 핀(`anthropic:...` / `openai-chat:...`, bare `openai:` 금지), 출력 스키마 JSON → `StructuredDict(schema)`, **같은 스키마**로 `@agent.output_validator`(`jsonschema.validate`, 실패 시 `ModelRetry`), `NodeDeps` + `@agent.system_prompt`로 deps 주입(§7 코드). API 키 없으면 `TestModel`로, **재시도 경로는** 일부러 틀린 출력을 내는 `FunctionModel`로 검증.
   - **검증**: 정상 → 키 채워진 재질문 dict + 검증 통과 / 틀린 출력(FunctionModel) → `ModelRetry` 재시도 발동.
 
-- [ ] **A3. Executor v1 (end-to-end, UI 없이)** — *§7, §5*
+- [x] **A3. Executor v1 (end-to-end, UI 없이)** — *§7, §5* ✅ **완료**
   - **할 일**: 위상정렬 → 범용 Agent 1회 실행(`agent.run()`) → deps로 질문지/답변+상류출력 주입 → 노드 상태(running/done)와 종료 시 요약지표(토큰·비용·시간·재시도)를 LogEvent로 기록. 하드코딩 graph(`Input→Agent→Output`)로 전 구간 실행.
   - **방법**: `graph.py`(`validate_graph`: Input 1·Output 1·빈 그래프 거부·**Agent label 고유** / `topo_sort`: Kahn, 사이클이면 ValueError / `gather_upstream_outputs`) → `executor.py`의 단일 seam `execute(graph, inputs, emit)` + `run_node` 분기 → `runlog.py`(LogEvent 기록 + `seq` 채번). 토큰은 `result.usage()`, attempts는 재시도 횟수, run 합계는 Run에 적재.
-  - **검증**: 테스트/CLI로 하드코딩 graph 실행 → `outputs`에 재질문 dict, LogEvent에 running→done 행, `done` data에 `{output, tokens, cost, duration_ms, attempts}`.
+  - **검증**: 테스트/CLI로 하드코딩 graph 실행 → `outputs`에 재질문 dict, LogEvent에 running→done 행, `done` data에 `{output, tokens, cost, duration_ms, attempts}`. → **17개 테스트 통과 + `python -m app.run_cli test` end-to-end 확인.**
+  - **구현 중 보강(공식문서·코드리뷰·simplify 반영)**: ① `result.usage()` → **`result.usage`(속성)**, 비용=`genai_prices.calc_price`, attempts=`RetryPromptPart`+1(공식 확인). ② executor가 agent를 내부 생성 → 인스턴스 `.override` 불가 → **`execute(..., model_override=)`** 로 TestModel 주입(`agent.run(model=...)`). ③ **`userPrompt`** 노드 필드 추가(없으면 기본 트리거). ④ 버그픽스: 텍스트(str) 출력 소실(`upstream`이 dict만 받던 것 → `dict|str`), 끊긴 엣지 KeyError(`validate_graph`가 엣지 양끝 검증). ⑤ `done` data에 `status:"done"` 동봉(폴링 균일화). ⑥ 지표계산을 **`metrics.py`**(순수함수)로 분리해 execute의 DB-무관 seam 유지. ⑦ event/status를 `models.py` 상수로 중앙화.
 
 - [ ] **A4. API + 폴링 (수직 슬라이스 완성)** — *§6, §11*
   - **할 일**: `/api/runs/start`가 Run 생성 + executor를 **백그라운드 task**로 시작 + `{run_id}` 즉시 반환. `/api/runs/{id}` 폴링으로 노드별 최신 상태/출력. `/api/runs/{id}/cancel`로 `task.cancel()`. `agent.run`에 per-request 타임아웃.
