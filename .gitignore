@@ -1,0 +1,19 @@
+# Python / backend
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Secrets
+.env
+
+# SQLite (Phase A 이후)
+*.db
+dev.db*
+
+# Node / frontend
+node_modules/
+dist/
+
+# macOS
+.DS_Store
