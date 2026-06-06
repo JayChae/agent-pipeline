@@ -1,0 +1,217 @@
+# agent-system 프론트엔드 개발 TODO
+
+> 이 문서는 [Frontend-Design.md](./Frontend-Design.md)(Phase 7 — 노드 에디터) 설계를 **개발 순서대로 펼친 체크리스트**입니다.
+> 위에서 아래로 한 단계씩 끝내고 `- [ ]` → `- [x]`로 체크하며 진행하세요.
+> 각 단계는 **눈으로 확인 가능한 결과**를 냅니다. **검증을 통과해야 다음 단계**로 넘어갑니다.
+> 큰 결정(D1~D5)은 설계서에서 모두 ✅확정됐습니다 — 이 문서는 "무엇을 만들지"가 아니라 **"어떤 순서로 만들지"** 입니다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 전제 | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 **빈 Vite 스캐폴드**(`src/App.tsx`만 있음) |
+| 핵심 원칙 | **shadcn 최대 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** ([Frontend-Design.md §1](./Frontend-Design.md)) |
+| 설계 출처 | 단계 번호는 [Frontend-Design.md §14 구현 순서](./Frontend-Design.md)와 1:1로 맞췄습니다 |
+
+---
+
+## 진행 현황 한눈에
+
+| 단계 | 내용 | 확인 방법(검증) | 상태 |
+| --- | --- | --- | --- |
+| **1** | 셋업 (shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS) | `bg-brand-green` 버튼이 초록 pill로 보임 | ⬜ |
+| **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ⬜ |
+| **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ⬜ |
+| **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ⬜ |
+| **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ⬜ |
+| **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ⬜ |
+| **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ⬜ |
+| **8** | 검증 가드 + 토스트 | 잘못된 그래프/입력에 친절한 안내가 뜸 | ⬜ |
+| **9** | (백엔드) `GET /api/runs` | `test_api_runs.py` 3개 통과 | ✅ **완료** |
+| **10** | 로그 화면 (목록 + 상세) | 목록에서 행 클릭→실행 상세가 전체화면으로 보임 | ⬜ |
+
+> **핵심 MVP 지점**: 1차 검증 use case는 **6~7단계** 후 "얇은 답변 → 재질문 목록 생성"을 end-to-end로 확인하는 것입니다([Frontend-Design.md §14](./Frontend-Design.md)). 거기까지가 진짜 MVP, 8·10은 다듬기·이력 화면입니다.
+
+---
+
+## 시작 전 — 대원칙 (5줄만 기억)
+
+1. **공식문서 확인 후 개발.** 기억·추측 금지. React Flow v12·react-router v7·shadcn(Tailwind v4)은 버전마다 API가 다릅니다 → [CLAUDE.md References](./CLAUDE.md)의 공식 링크로 시그니처를 확인하고 작성.
+2. **shadcn 최대.** 직접 만드는 컴포넌트는 "노드 본체"·"패널 레이아웃"뿐. 버튼·입력·선택·스위치·서랍·뱃지·토스트는 전부 shadcn ([Frontend-Design.md §1](./Frontend-Design.md)).
+3. **상태는 3덩어리만.** ① `nodes`/`edges`(React Flow 훅) ② `selectedNodeId` ③ 실행 폴링. 서버 데이터는 router **loader**가 들고, 파생값은 **계산**(state ❌).
+4. **`useEffect`는 단 한 곳** — `lib/useRunPolling.ts`(실행 폴링)뿐. 데이터 로딩·저장은 loader/action으로.
+5. **백엔드가 진짜 게이트.** 프론트 검증은 "친절한 안내"일 뿐. 최종 거부는 백엔드 **422**가 하고, 프론트는 그 메시지를 그대로 보여준다 ([Frontend-Design.md §11](./Frontend-Design.md)).
+
+---
+
+## 0. React Flow 함정 체크리스트 (구현 내내 곁에 둔다)
+
+> [Frontend-Design.md §13](./Frontend-Design.md) — 한 줄이라도 어기면 "노드가 안 보임 / 무한 리렌더 / 입력 중 노드가 끌려감" 같은 입문자 킬러 버그가 납니다. 해당 단계에서 다시 확인하세요.
+
+- [ ] `import '@xyflow/react/dist/style.css'` (없으면 노드 안 보임) — 1단계
+- [ ] `nodeTypes`는 **모듈 스코프 상수**(`nodeTypes.ts`). 컴포넌트 안에서 만들면 무한 리렌더 — 3단계
+- [ ] 훅(`useReactFlow`/`updateNodeData`/`screenToFlowPosition`)은 전부 `<ReactFlowProvider>` 안에서 — 3단계
+- [ ] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
+- [ ] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
+- [ ] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피) — 3·5단계
+- [ ] 폴링 반영은 `onDelta`가 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌ — 7단계
+- [ ] 저장(`toObject()`) 전에 런타임 필드(`status`/`output`) 제거 — 6단계
+- [ ] **데스크톱 전제** — 팔레트 DnD는 HTML Drag&Drop이라 태블릿/터치 미지원
+
+---
+
+## 1. 셋업 — shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS
+
+*[Frontend-Design.md §2](./Frontend-Design.md)*
+
+- **할 일**: 빈 스캐폴드에 shadcn/ui를 깔고, `@/` 경로 별칭을 연결하고, DESIGN.md 색을 Tailwind v4 `@theme`에 심고, React Flow CSS를 import한다.
+- **방법**:
+  - [ ] **shadcn init** — `pnpm dlx shadcn@latest init` (Tailwind v4 + React 19 조합이라 **최신 CLI** 필요).
+  - [ ] **`@/` 별칭 3곳** — (ⓐ) `tsconfig.json`·`tsconfig.app.json`에 `"paths": { "@/*": ["./src/*"] }` (ⓑ) `vite.config.ts`에 `resolve.alias` 추가 (ⓒ) `@types/node`는 이미 있으니 `path` 사용 가능.
+  - [ ] **컴포넌트 추가** — `button card input textarea select switch label sheet badge sonner dialog dropdown-menu tabs`.
+  - [ ] **RF CSS** — `main.tsx`에 `import '@xyflow/react/dist/style.css'` (⚠ 없으면 노드가 안 보임 — §0).
+  - [ ] **디자인 토큰** — `index.css`의 `@theme`에 DESIGN.md 색/모서리 심기([Frontend-Design.md §2-3](./Frontend-Design.md) 코드 그대로: brand-green·teal-deep·status색·`--radius-card`).
+  - [ ] **shadcn 변수 덮어쓰기** — `:root`에서 `--primary: var(--color-brand-green)`, `--primary-foreground: #001e2b`, `--background: #ffffff` + Button 기본 클래스에 `rounded-full`(DESIGN.md "버튼은 항상 pill").
+- **검증**: 아무 화면에나 `<Button className="bg-brand-green">`을 띄웠을 때 **초록 pill 버튼**으로 보이면 토큰·shadcn·별칭이 모두 연결된 것.
+
+---
+
+## 2. 기초 계층(lib) + 라우터 + 파이프라인 목록
+
+*[Frontend-Design.md §4·§5·§6·§10-1](./Frontend-Design.md)*
+
+- **할 일**: 모든 화면이 의존하는 **기초 4파일**(types·api·constants·utils)을 먼저 깔고, 라우터를 연결하고, 첫 화면(파이프라인 목록)을 loader로 띄운다.
+- **방법 — 기초 계층(`lib/`, 목록보다 먼저)**:
+  - [ ] **`lib/types.ts`** — 백엔드 계약 TS 미러([Frontend-Design.md §5-2](./Frontend-Design.md) 그대로): `NodeType`/`InputField`/`*NodeData`/`PipelineSummary`/`PipelineResponse`/`RunStatus`/`NodeState`/`RunStatusResponse`/`RunSummary`. **이름을 바꾸지 않는다**(원칙 ④).
+  - [ ] **`lib/api.ts`** — axios 인스턴스 + 타입된 함수: `listPipelines`/`getPipeline`/`createPipeline`/`updatePipeline`/`deletePipeline`/`startRun`/`getRun(id, since)`/`cancelRun`/`listRuns`. (유일한 네트워크 계층 — [Frontend-Design.md §5-1](./Frontend-Design.md) API 표.)
+  - [ ] **`lib/constants.ts`** — `MODEL_OPTIONS`·`INPUT_TYPES`·`NODE_DEFAULTS` ([Frontend-Design.md §5-4](./Frontend-Design.md)).
+  - [ ] **`lib/utils.ts`** — `cn()`(shadcn 기본) + `formatUtc(s)`(⚠ 시각은 naive UTC라 `new Date(s + "Z")` — [§5-1](./Frontend-Design.md)) + `coerceInputs()`(7단계에서 채움) + 토스트 detail 헬퍼(문자열/배열 2형태 — [§5-1](./Frontend-Design.md)).
+- **방법 — 라우터·목록**:
+  - [ ] **`router.tsx`** — `createBrowserRouter`로 5개 라우트 + 루트 `errorElement` ([Frontend-Design.md §6](./Frontend-Design.md) 코드 그대로). 4개 화면 모두 **loader**로 선행 로딩(`useEffect` 0).
+  - [ ] **`pages/ErrorPage.tsx`** — `useRouteError()`로 받아 **404**("찾을 수 없습니다" + 목록 링크) / 그 외("잠시 후 다시 시도") 분기 ([§3](./Frontend-Design.md)).
+  - [ ] **`pages/PipelinesPage.tsx`** — loader=`listPipelines`, **카드 그리드(3-up)**(이름·설명·수정일), 클릭→`/editor/{id}`, 카드 메뉴(삭제 확인 Dialog/복제), 우상단 **"+ 새 파이프라인"**(brand-green pill)+**"로그"** 링크, **빈 상태** CTA ([§10-1](./Frontend-Design.md)).
+  - [ ] **`main.tsx`** — `RouterProvider`로 교체.
+- **검증**: `/`에서 파이프라인 카드 목록이 뜬다(데이터 0건이면 빈 상태 안내). "+ 새 파이프라인" 클릭 시 `/editor/new`로 이동.
+
+---
+
+## 3. 에디터 셸 + 캔버스 + 커스텀 노드 3종
+
+*[Frontend-Design.md §7-2·§7-3·§13](./Frontend-Design.md)*
+
+- **할 일**: 에디터 페이지 골격(`<ReactFlowProvider>` + 3분할)을 세우고, 캔버스와 커스텀 노드 3종(`NodeShell` 재사용)을 그린다.
+- **방법**:
+  - [ ] **`editor/nodeTypes.ts`** — ⚠ **모듈 스코프 상수** `{ input, agent, output }` (컴포넌트 안에서 만들면 무한 리렌더 — §0).
+  - [ ] **`editor/nodes/NodeShell.tsx`** — 공통 껍데기(아이콘 + 제목 + **상태 뱃지** + `<Handle>`), shadcn Card 기반. 3노드가 재사용(원칙 ①).
+  - [ ] **`InputNode`/`AgentNode`/`OutputNode`** — 핸들 방향만 다르게: Input=출력만(`source`) / Agent=입력1(`target`)+출력1(`source`) / Output=입력만(`target`). 본체는 **요약만**(모델명 등), 편집은 우 패널 ([§7-3](./Frontend-Design.md)).
+  - [ ] **상태 뱃지 색** — `idle`(회색)/`running`(주황·점멸)/`done`(초록)/`error`(분홍·빨강) — `@theme`의 status 토큰 사용.
+  - [ ] **`editor/Canvas.tsx`** — `<ReactFlow>` + `useNodesState`/`useEdgesState` + `onNodesChange`/`onEdgesChange` + `<Background/>`·`<Controls/>`·`<MiniMap/>`(선택), 배경 `--color-surface`.
+  - [ ] **`pages/EditorPage.tsx`** — `<ReactFlowProvider>`로 전체를 감싸고(§0), 3분할 레이아웃 자리 잡기(Toolbar 상단 / Palette 좌 / Canvas 중 / PropertyPanel 우 — 뒤 단계에서 채움).
+  - [ ] **`/editor/new`** — 빈 캔버스에 Input·Output을 **1개씩 미리 배치**.
+- **검증**: `/editor/new`에서 빈 캔버스에 Input/Output 기본 노드가 보이고, 마우스로 **드래그 이동**이 된다.
+
+---
+
+## 4. 팔레트 DnD + 연결
+
+*[Frontend-Design.md §7-1·§7-2·§11](./Frontend-Design.md)*
+
+- **할 일**: 좌측 팔레트에서 노드를 끌어다 캔버스에 떨구고(drop), 노드끼리 연결(edge)한다.
+- **방법**:
+  - [ ] **`editor/Palette.tsx`** — Input/Agent/Output 3종을 **드래그 카드**(shadcn Card)로. `onDragStart`에서 `event.dataTransfer.setData("application/reactflow", nodeType)`.
+  - [ ] **Input/Output 1개 제한** — 캔버스에 이미 있으면 해당 팔레트 항목을 **disabled** 처리(2개 만드는 실수 사전 차단 — [§7-1](./Frontend-Design.md)·[§11](./Frontend-Design.md)).
+  - [ ] **Canvas `onDrop`** — ⚠ `screenToFlowPosition(clientX, clientY)`로 좌표 변환(§0) → 그 타입의 새 노드를 기본 data와 함께 추가.
+  - [ ] **Canvas `onConnect`** — 엣지 추가.
+  - [ ] **Canvas `isValidConnection`** — 자기 자신/역방향(사이클) 연결 차단(구조 가드만, 스키마 일치 강제 ❌ — [§11](./Frontend-Design.md)).
+  - [ ] **Canvas `onNodeClick`** — `setSelectedNodeId(node.id)`(우 패널용 상태, 5단계에서 사용).
+- **검증**: 팔레트에서 Agent를 드롭하고 **Input→Agent→Output**으로 연결된다. Input/Output을 2개째 만들려 하면 팔레트가 비활성이다.
+
+---
+
+## 5. 속성 패널 — Input / Agent / Output 폼
+
+*[Frontend-Design.md §8](./Frontend-Design.md)*
+
+- **할 일**: 선택된 노드를 우측 패널에서 편집한다. 편집은 **`updateNodeData(id, partial)`로만**(§0).
+- **방법**:
+  - [ ] **`editor/panels/PropertyPanel.tsx`** — 선택 노드의 `type`에 따라 아래 셋 중 하나를 렌더. 선택 노드 없으면 안내 문구. ⚠ "선택된 노드 객체"는 `nodes.find(n => n.id === selectedNodeId)`로 **계산**(별도 state ❌ — 원칙 ②).
+  - [ ] **`InputPanel.tsx`** — `inputSchema` 빌더(행마다 label·type Select·required Switch·삭제 + "+ 칸 추가"). `id`는 자동 생성하고 **한 번 만들면 유지**(label만 바꿔도 id 불변 — 백엔드가 id를 키로 씀). `sampleInputs`는 타입별 컨트롤 ([§8-1](./Frontend-Design.md)).
+  - [ ] **`AgentPanel.tsx`** — `label`(Input·고유)·`model`(Select=MODEL_OPTIONS·필수)·`systemPrompt`(Textarea)·`userPrompt`(Textarea)·`outputSchema`(**JSON Textarea + 실시간 검증 + 프리셋 버튼**, D4)·`retries`(number)·`fieldId`(Select=Input 필드+"전체"). label 중복/빈값·model 미선택이면 **빨간 안내**([§8-2](./Frontend-Design.md)·[§11](./Frontend-Design.md)).
+  - [ ] **`OutputPanel.tsx`** — 설정 거의 없음. **설명만**("직접 연결된 Agent 결과를 모읍니다") ([§8-3](./Frontend-Design.md)).
+- **검증**: 노드를 클릭하면 우 패널이 열리고, label/model/prompt를 바꾸면 캔버스 노드 요약에 반영된다(`updateNodeData` 경로 확인).
+
+---
+
+## 6. 저장 / 불러오기
+
+*[Frontend-Design.md §7-5·§5-2](./Frontend-Design.md) · 결정 D3(수동 저장 버튼)*
+
+- **할 일**: 상단 Toolbar로 그래프를 저장(POST/PUT)하고, 에디터 진입 시 loader로 복원한다.
+- **방법**:
+  - [ ] **`editor/Toolbar.tsx`** — 이름(shadcn Input, inline 편집) + 설명(선택) + **저장**/**실행**/**뒤로** 버튼.
+  - [ ] **저장 헬퍼** — `toObject()`로 그래프 추출 → ⚠ **런타임 필드(`status`/`output`) 제거**(§0·[§5-2](./Frontend-Design.md)) → `/editor/new`면 **POST**(생성 후 `/editor/{새 id}` 이동), 기존이면 **PUT**. 성공/실패는 **Sonner 토스트**.
+  - [ ] **에디터 loader 연결** — `/editor/:pipelineId` loader=`getPipeline` → `graph`(nodes/edges/viewport) 복원.
+- **검증**: 그래프를 그리고 저장한 뒤 **새로고침해도** 그래프가 그대로 복원된다.
+
+---
+
+## 7. 실행(Run) + 폴링 + RunView  ← 핵심 MVP
+
+*[Frontend-Design.md §9](./Frontend-Design.md)*
+
+- **할 일**: Run 서랍에서 입력을 넣고 실행하면, 노드가 실시간으로 빛나고(폴링) 결과가 표시된다. **결과 렌더는 `RunView` 한 컴포넌트로**(Drawer·상세 페이지 공유).
+- **방법**:
+  - [ ] **`lib/useRunPolling.ts`** — ⚠ **프로젝트의 유일한** `useEffect`/`setInterval`([§9 코드](./Frontend-Design.md)). `?since=cursor` 증분 폴링, 받은 cursor를 다음 since로, 델타를 내부에서 **누적**해 `run.nodes`를 항상 전체로 유지, `status`가 `done`/`error`면 정지.
+  - [ ] **`run/RunView.tsx`** — 상태·`total_tokens`·`total_cost`·노드별 결과·`final_result`. ⚠ `final_result`는 **status로 분기**해 읽는다([§5-2](./Frontend-Design.md)): `done`→`{라벨:결과}`(Output 직속 상류 Agent만, 값은 dict 또는 문자열) / `error`→`{partial, failed_node}`.
+  - [ ] **`editor/RunDrawer.tsx`** — shadcn **Sheet**(캔버스가 보이게 일부만 덮음). ① **입력 폼**(Input 노드 `inputSchema`로 자동 생성, 샘플값 미리 채움) ② **실행/취소 버튼** ③ `<RunView/>`.
+  - [ ] **`coerceInputs(schema, raw)`**(`lib/utils.ts`) — ⚠ HTML 입력은 전부 문자열 → `start` 직전 타입 변환(`number`→`Number()`, `boolean`→그대로, `json`→`JSON.parse()`(실패 시 안내 후 전송 막기), `text`/`paragraph`→그대로). 안 하면 백엔드 422([§9-①](./Frontend-Design.md)).
+  - [ ] **실행** — `POST /api/runs/start { pipeline_id, inputs }`. 저장 안 된 새 파이프라인이면 "먼저 저장하세요" 안내. **캔버스 glow**: `onDelta`가 받은 **변한 노드만** `updateNodeData`(전체 `setNodes` ❌ — §0).
+  - [ ] **취소** — `POST /api/runs/{id}/cancel`. ⚠ 즉시 안 바뀜 → 폴링으로 `status==="error"`(사유 "실행이 취소되었습니다.") 마감을 확인([§9-5](./Frontend-Design.md)).
+- **검증**: 입력을 넣고 실행하면 노드가 `running→done`(또는 `error`)으로 **빛나고**, 완료 시 `final_result`가 표시된다. → **1차 use case "얇은 답변 → 재질문 목록 생성"이 end-to-end로 돌면 핵심 MVP 완료.**
+
+---
+
+## 8. 검증 가드 + 토스트
+
+*[Frontend-Design.md §11](./Frontend-Design.md)*
+
+- **할 일**: 백엔드 `validate_graph` 규칙을 프론트 UX로 **미러링**한다(막기보다 **알려주기** 위주). 최종 게이트는 백엔드 422.
+- **방법**:
+  - [ ] **실행 전 점검** — Run 버튼을 누를 때 Input 1개·Output 1개·Agent `label` 고유/비지 않음·`model` 필수를 한 번 점검해 문제 목록을 보여주고, 통과해야 `start` 호출(서버 왕복 전에 거른다).
+  - [ ] **422 안전망** — 그래도 422가 나면 응답 `detail`(한국어)을 **토스트로 그대로** 표시. ⚠ `detail`이 **문자열/배열 2형태**라 헬퍼에서 둘 다 처리([§5-1](./Frontend-Design.md)).
+  - [ ] **패널/팔레트 가드 재확인** — 2번째 Input/Output 비활성(4단계)·label 중복·model 미선택 빨간 안내(5단계)가 **실행 버튼 비활성**과 연결돼 있는지.
+- **검증**: 잘못된 그래프(Output 없음 등)·잘못된 입력(number 자리에 글자)에 **친절한 한국어 안내**가 뜨고, 서버 422 메시지도 토스트로 보인다.
+
+---
+
+## 9. (백엔드) `GET /api/runs` — ✅ 완료 (선행 백엔드)
+
+*[Frontend-Design.md §5-5](./Frontend-Design.md) · [TODO.md](./TODO.md)*
+
+- [x] **로그 목록용 read-only 엔드포인트** — `app/schemas.py`에 `RunSummary` + `app/runs.py`에 `list_runs`(`Run`⨝`Pipeline` join, 최신순, `?pipeline_id=` 필터). 라우트 `""`를 `/{run_id}`보다 **먼저** 선언. 소프트 삭제된 파이프라인 실행도 이력 보존.
+- [x] **검증 완료** — `test_api_runs.py` 3개(목록·필터 / 소프트삭제 이력 보존 / 최신순 정렬), 전체 **54개 통과**.
+
+> 프론트는 이 엔드포인트를 **10단계**에서 소비만 하면 됩니다(새 백엔드 작업 0).
+
+---
+
+## 10. 로그 화면 — 목록 + 상세
+
+*[Frontend-Design.md §10-2·§3·§9](./Frontend-Design.md)*
+
+- **할 일**: 실행 이력 목록(`/runs`)과 한 실행 상세(`/runs/:runId`)를 붙인다. 상세는 **7단계의 `RunView`를 재사용**(중복 0).
+- **방법**:
+  - [ ] **`pages/LogsPage.tsx`** — loader=`listRuns`(필요 시 `?pipeline_id=`). shadcn **Table**(파이프라인명·상태 뱃지·시작시각·소요(끝-시작)·토큰·비용). 시각은 `formatUtc()`(§5-1). 행 클릭→`/runs/:runId`. 빈 상태 안내([§10-2](./Frontend-Design.md)).
+  - [ ] **`pages/RunDetailPage.tsx`** — loader=`getRun`(since 없이 전체) → `<RunView/>`를 **전체화면**으로 재사용. ⚠ 아직 `running`인 run을 열었다면 그때만 `useRunPolling(runId)` 재사용(`onDelta` 없이 → glow만 빠지고 결과는 정상 — [§9](./Frontend-Design.md)).
+  - [ ] **에디터 연결** — Toolbar에 "이 파이프라인 실행 기록" → `/runs?pipeline_id={현재 id}`. RunDrawer 안 "전체화면으로 보기" → `/runs/:runId`.
+- **검증**: `/runs` 목록에서 행을 클릭하면 실행 상세가 전체화면으로 보인다(끝난 실행을 URL로 다시 열기 가능).
+
+---
+
+## 완료 정의 (MVP Done)
+
+- [ ] 비개발자가 캔버스에서 **`Input → Agent → Output`** 을 직접 만들고(3·4·5단계),
+- [ ] **저장**한 뒤(6단계),
+- [ ] 입력을 넣고 **실행**하면 노드가 `running→done`으로 빛나고 **재질문 목록**이 생성되며(7단계),
+- [ ] 잘못 만들면 **친절한 안내**가 뜨고(8단계),
+- [ ] 지난 실행을 **로그 화면**에서 다시 본다(10단계).
+
+> **향후(설계서 §15)**: Router(조건 분기)·Subflow(조립)·Loop(반복)·Tools(도구)는 **현재 구조 위에 노드 1개 + 패널 1개**씩 얹는 수준 — 캔버스·폴링·저장 구조는 그대로 재사용합니다. 실행 재생(seq 타임라인)·SSE 타이핑·페이지네이션도 필요해질 때 추가.
