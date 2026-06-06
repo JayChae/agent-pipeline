@@ -6,7 +6,7 @@
 
 | 항목      | 내용                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1단계(셋업)는 구현·검증 완료**(§2). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
+| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1·2단계(셋업·기초계층·라우터·목록)는 구현·검증 완료**(§2·§4~§6·§10-1). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
 | 작성일    | 2026-06-06                                                           |
 | 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 빈 Vite 스캐폴드 |
 | 핵심 원칙 | **shadcn 최대 활용 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** |
@@ -84,7 +84,7 @@
 1. **shadcn/ui** — 아직 `components.json`도, `@/` 경로 별칭도 없다.
    - Tailwind **v4** + React **19** 조합이라 최신 CLI 필요: `pnpm dlx shadcn@latest init`.
    - `@/` 별칭을 위해 (ⓐ) `tsconfig.json`·`tsconfig.app.json`에 `"paths": { "@/*": ["./src/*"] }`, (ⓑ) `vite.config.ts`에 `resolve.alias` 추가, (ⓒ) `@types/node`는 이미 있으니 `path` 사용 가능.
-   - 필요한 컴포넌트만 추가: `button card input textarea select switch label sheet badge sonner dialog dropdown-menu tabs`.
+   - 필요한 컴포넌트만 추가: `button card input textarea select switch label sheet badge sonner dialog dropdown-menu tabs`. (✅2단계에서 파괴적 삭제 확인용 `alert-dialog` 추가.)
    - ✅ **실제 구현(1단계)**: `shadcn@latest`가 **4.10(프리셋 방식)**이라 `--base-color` 옵션이 없어졌다 → `pnpm dlx shadcn@latest init --template vite --base radix --preset nova`로 진행(Nova=lucide 아이콘). 별칭은 **TS6에서 `baseUrl`이 deprecated**(TS7에서 제거 예정)라 `baseUrl` 없이 **`paths`만** 둔다(`paths`는 tsconfig 위치 기준으로 해석돼 정상 작동). 프리셋이 `radix-ui`·`lucide-react`·`tw-animate-css`·`class-variance-authority`·`next-themes`(sonner용)·`@fontsource-variable/geist`까지 설치 — Geist는 안 쓰므로 import 제거하고 `--font-sans`는 DESIGN 폴백으로 교체(§2-3).
 2. **`@xyflow/react` CSS** — `main.tsx`에서 `import '@xyflow/react/dist/style.css'` **필수**(없으면 노드가 안 보인다 — §13 함정).
 
@@ -172,10 +172,13 @@ frontend/src/
 │  ├─ api.ts                 # axios 인스턴스 + 타입된 API 함수(listPipelines, startRun, ...)
 │  ├─ types.ts               # 백엔드 계약을 옮긴 TS 타입(§5)
 │  ├─ constants.ts           # MODEL_OPTIONS, INPUT_TYPES, NODE_DEFAULTS
+│  ├─ routeData.ts           # ✅2단계 — 라우트 loader/action 로직(router.tsx가 import)
 │  ├─ useRunPolling.ts       # 유일한 useEffect — 실행 폴링 훅(§9)
-│  └─ utils.ts               # cn() (shadcn 기본)
+│  └─ utils.ts               # cn() + formatUtc() + toMessage()  (coerceInputs는 §9에서 추가)
 │
-├─ components/ui/            # shadcn 컴포넌트(자동 생성, 직접 거의 안 건드림)
+├─ components/
+│  ├─ Placeholder.tsx        # ✅2단계 — 에디터/로그/상세 라우트의 임시 자리표시자(3·10단계에 교체)
+│  └─ ui/                    # shadcn 컴포넌트(자동 생성, 직접 거의 안 건드림)
 │
 ├─ pages/
 │  ├─ PipelinesPage.tsx      # 파이프라인 목록(§10)
@@ -227,6 +230,7 @@ frontend/src/
 | POST | `/api/runs/{id}/cancel` | — | `{cancelled: boolean}` | 실행 취소 |
 | GET | `/api/runs?pipeline_id=<id>` ✅(D5 신규) | — | `RunSummary[]` | 로그 목록 loader(§5-5) |
 
+- **axios 인스턴스**(`lib/api.ts`): `baseURL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"`(빈 문자열도 기본값으로 떨어지게 `??`가 아니라 `||`). 응답 인터셉터로 `res.data`만 언래핑 → API 함수는 본문 타입을 그대로 반환(`as unknown as`는 단일 `request<T>` 헬퍼 한 곳에 격리).
 - 실패 코드: 파이프라인 없음 → **404**, 그래프 구조/입력 위반 → **422**(`detail`에 한국어 메시지). 프론트는 `detail`을 토스트로 그대로 띄운다.
   - ⚠ **`detail` 모양이 2가지**: 우리 핸들러가 던지는 404/422는 `{detail: "문자열"}`, FastAPI가 바디 검증으로 던지는 422는 `{detail: [{loc,msg,type}]}`(배열). 토스트 헬퍼에서 문자열/배열을 모두 처리.
 - ⚠ **시각은 타임존 없는 UTC** — `created_at`·`updated_at` 등은 `"2026-06-06T00:00:00"`처럼 **끝에 `Z`/오프셋이 없다**. `new Date(s)`는 이를 **로컬 시각으로** 오해하니, 표시 전 `new Date(s + "Z")`로 UTC임을 명시(작은 `formatUtc()` 헬퍼를 `lib/utils.ts`에 둔다).
@@ -389,6 +393,8 @@ const router = createBrowserRouter([{
 
 컴포넌트는 `const data = useLoaderData()` 한 줄로 데이터를 받는다 — fetch도, `useEffect`도, 로딩 state도 없다.
 (저장·삭제 같은 변경은 `action` + `useFetcher`/`Form`으로 처리해 역시 `useEffect`를 피한다.)
+
+> ✅ **실제 구현(2단계)**: 위 sketch의 loader/action은 실제로는 **`lib/routeData.ts`**에 정의하고 router.tsx는 그걸 **import해 연결만** 한다(순수 라우트 지도). 이유 ⓐ react-refresh 규칙("한 파일은 컴포넌트만 export") ⓑ 배선과 로직 분리. 6단계 저장 action·10단계 로그 loader도 `routeData.ts`에 추가한다. 숫자가 아닌 `:id`(예: `/editor/abc`)는 `routeData`의 `numericParam`이 404로 막는다.
 
 ### 직접 드는 상태는 이 3덩어리뿐
 
@@ -584,7 +590,7 @@ export function useRunPolling(
 - loader가 `GET /api/pipelines` → `PipelineSummary[]`.
 - **카드 그리드**(DESIGN.md `card-base`, 3-up): 카드에 이름(heading-5)·설명(body-sm·steel)·수정일.
   - 클릭 → `/editor/{id}`.
-  - 카드 우상단 메뉴(shadcn DropdownMenu): "삭제"(→ DELETE, 확인 Dialog) / "복제"(선택).
+  - 카드 우상단 메뉴(shadcn DropdownMenu): "삭제"(→ 확인 **AlertDialog** → 라우트 action이 `DELETE` → loader 자동 재검증으로 카드 사라짐). "복제"는 백엔드 API가 없어 보류. ✅2단계 구현.
 - 우상단 **"+ 새 파이프라인"**(brand-green pill 버튼) → `/editor/new`. 옆에 **"로그"** 링크 → `/runs`.
 - 비어 있으면 빈 상태 안내(첫 파이프라인 만들기 CTA).
 - 상단 띠는 `teal-deep` 헤더(DESIGN.md hero-band 톤) — 제품 정체성.
@@ -704,7 +710,8 @@ export function useRunPolling(
 
 | 파일 | 책임 |
 | --- | --- |
-| `router.tsx` | 라우트 + loader/action(데이터 로딩) |
+| `router.tsx` | 라우트 지도(경로→화면 + 데이터 함수 참조) |
+| `lib/routeData.ts` | ✅2단계 — 라우트 loader/action 로직(router가 import) |
 | `lib/api.ts` | axios 인스턴스 + 타입된 API 함수(유일한 네트워크 계층) |
 | `lib/types.ts` | 백엔드 계약의 TS 미러(§5) |
 | `lib/useRunPolling.ts` | 유일한 폴링 `useEffect` |

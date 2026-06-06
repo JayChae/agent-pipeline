@@ -18,7 +18,7 @@
 | 단계 | 내용 | 확인 방법(검증) | 상태 |
 | --- | --- | --- | --- |
 | **1** | 셋업 (shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS) | `bg-brand-green` 버튼이 초록 pill로 보임 | ✅ |
-| **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ⬜ |
+| **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ✅ |
 | **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ⬜ |
 | **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ⬜ |
 | **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ⬜ |
@@ -80,16 +80,18 @@
 
 - **할 일**: 모든 화면이 의존하는 **기초 4파일**(types·api·constants·utils)을 먼저 깔고, 라우터를 연결하고, 첫 화면(파이프라인 목록)을 loader로 띄운다.
 - **방법 — 기초 계층(`lib/`, 목록보다 먼저)**:
-  - [ ] **`lib/types.ts`** — 백엔드 계약 TS 미러([Frontend-Design.md §5-2](./Frontend-Design.md) 그대로): `NodeType`/`InputField`/`*NodeData`/`PipelineSummary`/`PipelineResponse`/`RunStatus`/`NodeState`/`RunStatusResponse`/`RunSummary`. **이름을 바꾸지 않는다**(원칙 ④).
-  - [ ] **`lib/api.ts`** — axios 인스턴스 + 타입된 함수: `listPipelines`/`getPipeline`/`createPipeline`/`updatePipeline`/`deletePipeline`/`startRun`/`getRun(id, since)`/`cancelRun`/`listRuns`. (유일한 네트워크 계층 — [Frontend-Design.md §5-1](./Frontend-Design.md) API 표.)
-  - [ ] **`lib/constants.ts`** — `MODEL_OPTIONS`·`INPUT_TYPES`·`NODE_DEFAULTS` ([Frontend-Design.md §5-4](./Frontend-Design.md)).
-  - [ ] **`lib/utils.ts`** — `cn()`(shadcn 기본) + `formatUtc(s)`(⚠ 시각은 naive UTC라 `new Date(s + "Z")` — [§5-1](./Frontend-Design.md)) + `coerceInputs()`(7단계에서 채움) + 토스트 detail 헬퍼(문자열/배열 2형태 — [§5-1](./Frontend-Design.md)).
+  - [x] **`lib/types.ts`** — 백엔드 계약 TS 미러([Frontend-Design.md §5-2](./Frontend-Design.md) 그대로): `NodeType`/`InputField`/`*NodeData`/`PipelineSummary`/`PipelineResponse`/`RunStatus`/`NodeState`/`RunStatusResponse`/`RunSummary`. **이름을 바꾸지 않는다**(원칙 ④). + 미정의였던 `ReactFlowGraph`(@xyflow 타입) 정의.
+  - [x] **`lib/api.ts`** — axios 인스턴스 + 타입된 함수: `listPipelines`/`getPipeline`/`createPipeline`/`updatePipeline`/`deletePipeline`/`startRun`/`getRun(id, since)`/`cancelRun`/`listRuns`. baseURL=`VITE_API_BASE_URL || http://localhost:8000`, 인터셉터로 `.data` 언래핑. (유일한 네트워크 계층 — [Frontend-Design.md §5-1](./Frontend-Design.md) API 표.)
+  - [x] **`lib/constants.ts`** — `MODEL_OPTIONS`·`INPUT_TYPES`·`NODE_DEFAULTS` ([Frontend-Design.md §5-4](./Frontend-Design.md)).
+  - [x] **`lib/utils.ts`** — `cn()`(shadcn 기본) + `formatUtc(s)`(⚠ 시각은 naive UTC라 `new Date(s + "Z")` — [§5-1](./Frontend-Design.md)) + 토스트 detail 헬퍼(`toMessage`, 문자열/배열 2형태 — [§5-1](./Frontend-Design.md)). ⚠ `coerceInputs()`는 7단계에서 추가(이번엔 미작성).
 - **방법 — 라우터·목록**:
-  - [ ] **`router.tsx`** — `createBrowserRouter`로 5개 라우트 + 루트 `errorElement` ([Frontend-Design.md §6](./Frontend-Design.md) 코드 그대로). 4개 화면 모두 **loader**로 선행 로딩(`useEffect` 0).
-  - [ ] **`pages/ErrorPage.tsx`** — `useRouteError()`로 받아 **404**("찾을 수 없습니다" + 목록 링크) / 그 외("잠시 후 다시 시도") 분기 ([§3](./Frontend-Design.md)).
-  - [ ] **`pages/PipelinesPage.tsx`** — loader=`listPipelines`, **카드 그리드(3-up)**(이름·설명·수정일), 클릭→`/editor/{id}`, 카드 메뉴(삭제 확인 Dialog/복제), 우상단 **"+ 새 파이프라인"**(brand-green pill)+**"로그"** 링크, **빈 상태** CTA ([§10-1](./Frontend-Design.md)).
-  - [ ] **`main.tsx`** — `RouterProvider`로 교체.
-- **검증**: `/`에서 파이프라인 카드 목록이 뜬다(데이터 0건이면 빈 상태 안내). "+ 새 파이프라인" 클릭 시 `/editor/new`로 이동.
+  - [x] **`router.tsx`** — `createBrowserRouter`로 5개 라우트 + 루트 `errorElement` ([Frontend-Design.md §6](./Frontend-Design.md) 코드 그대로). 4개 화면 모두 **loader**로 선행 로딩(`useEffect` 0). loader/action은 **`lib/routeData.ts`**로 분리해 import.
+  - [x] **`pages/ErrorPage.tsx`** — `useRouteError()`로 받아 **404**("찾을 수 없습니다" + 목록 링크) / 그 외("잠시 후 다시 시도") 분기 ([§3](./Frontend-Design.md)). axios 404 + `isRouteErrorResponse` 404 모두 처리.
+  - [x] **`pages/PipelinesPage.tsx`** — loader=`listPipelines`, **카드 그리드(3-up)**(이름·설명·수정일), 클릭→`/editor/{id}`, 카드 메뉴(삭제 확인 **AlertDialog** → action+fetcher로 자동 재검증), 우상단 **"+ 새 파이프라인"**(brand-green pill)+**"로그"** 링크, **빈 상태** CTA ([§10-1](./Frontend-Design.md)). 복제는 백엔드 미지원으로 보류.
+  - [x] **`main.tsx`** — `RouterProvider`로 교체 + 전역 `<Toaster>`.
+- **검증**: `/`에서 파이프라인 카드 목록이 뜬다(데이터 0건이면 빈 상태 안내). "+ 새 파이프라인" 클릭 시 `/editor/new`로 이동. ✅ `tsc -b`+`vite build`+`eslint` 통과.
+
+> ✅ **구현 메모(2단계 — 설계와 달라진 점)**: ⓐ loader/action을 **`lib/routeData.ts`**로 분리(router.tsx는 순수 라우트 지도 — react-refresh 규칙 + 배선/로직 분리). ⓑ 파괴적 삭제 확인에 shadcn **`alert-dialog`** 추가. ⓒ axios baseURL=`VITE_API_BASE_URL || http://localhost:8000`. ⓓ 미빌드 라우트(에디터/로그/상세)는 **`components/Placeholder.tsx`**로 임시 연결(3·10단계에 교체). ⓔ `coerceInputs`는 7단계로 미룸.
 
 ---
 
