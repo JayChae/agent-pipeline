@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 
 from app.db import engine
 from app.executor import execute
+from app.graph import validate_inputs
 from app.models import (
     EVENT_DONE,
     EVENT_ERROR,
@@ -70,17 +71,33 @@ _EVENT_STATUS = {
 }
 
 
-def _create_run(pipeline_id: int, inputs: dict):
-    """Pipeline을 찾아 Run 1행을 만들고 (run_id, graph)를 돌려준다. 없으면 None(→404)."""
-    with Session(engine) as s:                          # 짧은 세션
+def _prepare_run(pipeline_id: int, inputs: dict) -> tuple[int, dict]:
+    """파이프라인 조회 → 입력 검증 → Run 생성을 한 세션(=한 트랜잭션)에서 처리한다.
+
+    조회와 생성을 한 세션에 묶어, 그 사이 파이프라인이 지워지는 빈틈(TOCTOU)을 없앤다.
+    실패는 HTTPException으로 던진다(스레드에서 던져도 FastAPI가 받아 4xx로 응답한다):
+    - 파이프라인 없음 → 404
+    - 입력계약 위반(inputSchema 불일치) → 422
+    반환: (run_id, graph) — graph는 백그라운드 실행에 그대로 넘긴다.
+    """
+    with Session(engine) as s:                          # 짧은 세션 = 한 트랜잭션
         pipeline = s.get(Pipeline, pipeline_id)
         if pipeline is None:
-            return None
+            raise HTTPException(status_code=404, detail="pipeline을 찾을 수 없습니다.")
+        # graph 컬럼이 NULL이어도 None 대신 빈 그래프로 둔다(존재하는데 404로 오인하지 않게 —
+        # 실행 시 validate_graph가 '빈 그래프'로 명확히 거부한다).
+        graph = pipeline.graph or {"nodes": [], "edges": []}
+
+        # 입력계약(Phase 1): inputSchema와 안 맞는 입력은 Run을 만들기 전에 422로 거부한다.
+        error = validate_inputs(graph, inputs)
+        if error is not None:
+            raise HTTPException(status_code=422, detail=error)
+
         run = Run(pipeline_id=pipeline_id, inputs=inputs)
         s.add(run)
         s.commit()
         s.refresh(run)
-        return run.id, pipeline.graph
+        return run.id, graph
 
 
 def _partial(e: Exception) -> dict:
@@ -145,12 +162,12 @@ async def _run_in_background(run_id: int, graph: dict, inputs: dict) -> None:
 
 @router.post("/start", response_model=RunStartResponse)
 async def start_run(req: RunStartRequest) -> RunStartResponse:
-    """Run 생성 + executor를 백그라운드로 시작 + {run_id} 즉시 반환."""
+    """입력 검증 → Run 생성 → executor 백그라운드 시작 → {run_id} 즉시 반환.
+
+    조회·검증·생성은 _prepare_run이 한 세션에서 처리하고 404/422는 거기서 던진다.
+    """
     inputs = req.inputs                                 # executor가 받는 형식(run_cli SAMPLE_INPUTS와 동일)
-    created = await anyio.to_thread.run_sync(_create_run, req.pipeline_id, inputs)
-    if created is None:
-        raise HTTPException(status_code=404, detail="pipeline을 찾을 수 없습니다.")
-    run_id, graph = created
+    run_id, graph = await anyio.to_thread.run_sync(_prepare_run, req.pipeline_id, inputs)
 
     def _cleanup(task: asyncio.Task) -> None:
         _tasks.pop(run_id, None)

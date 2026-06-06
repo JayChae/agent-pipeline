@@ -157,6 +157,41 @@ def test_404(client):
     assert c.get("/api/runs/999999").status_code == 404
 
 
+def test_invalid_type_rejected(client):
+    """입력계약(Phase 1): 글(paragraph) 필드 q1에 숫자를 보내면 실행 전 422로 거부된다."""
+    c, pipeline_id = client
+    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": 123}})
+    assert r.status_code == 422
+
+
+def test_missing_required_rejected(client):
+    """입력계약(Phase 1): required 필드 q1을 안 보내면 422(보낸 값만 검사 — sampleInputs로 안 채움)."""
+    c, pipeline_id = client
+    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {}})
+    assert r.status_code == 422
+
+
+def test_null_graph_not_reported_as_404(client):
+    """graph 컬럼이 NULL인 파이프라인은 404로 오인되지 않고, 빈 그래프 에러로 마감된다(#4)."""
+    import app.runs
+    from sqlmodel import Session
+
+    from app.models import Pipeline
+
+    c, _ = client
+    with Session(app.runs.engine) as s:                 # 픽스처가 패치한 테스트 엔진
+        p = Pipeline(name="nullg", graph=None)
+        s.add(p)
+        s.commit()
+        s.refresh(p)
+        pid = p.id
+
+    r = c.post("/api/runs/start", json={"pipeline_id": pid, "inputs": {}})
+    assert r.status_code == 200                          # 404 아님(존재하는 파이프라인)
+    body = _poll(c, r.json()["run_id"], lambda b: b["status"] == STATUS_ERROR)
+    assert body["status"] == STATUS_ERROR                # 빈 그래프 → 백그라운드에서 error로 마감
+
+
 def test_env_timeout_fallbacks(monkeypatch):
     """RUN_TIMEOUT_SECONDS 파싱: 정상값은 그대로, 빈값/0/음수/문자는 기본 120으로 폴백."""
     from app.runs import _env_timeout
