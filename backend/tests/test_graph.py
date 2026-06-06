@@ -57,10 +57,22 @@ def test_validate_rejects_dangling_edge():
 def test_validate_passes_valid_graph():
     nodes = [
         {"id": "in", "type": "input", "data": {"label": "질문지"}},
-        {"id": "a1", "type": "agent", "data": {"label": "에이전트1"}},
+        {"id": "a1", "type": "agent", "data": {"label": "에이전트1", "model": "anthropic:claude-haiku-4-5"}},
         {"id": "out", "type": "output", "data": {"label": "결과"}},
     ]
     validate_graph(_graph(nodes, []))  # 예외 없이 통과하면 OK
+
+
+def test_validate_rejects_agent_without_model():
+    """Agent 노드에 model이 없거나(키 없음) 빈 문자열이면 ValueError로 거부된다(실행 전 KeyError 차단)."""
+    for bad_data in ({"label": "에이전트"}, {"label": "에이전트", "model": ""}):
+        nodes = [
+            {"id": "in", "type": "input", "data": {"label": "질문지"}},
+            {"id": "a", "type": "agent", "data": bad_data},
+            {"id": "out", "type": "output", "data": {"label": "결과"}},
+        ]
+        with pytest.raises(ValueError, match="model"):
+            validate_graph(_graph(nodes, []))
 
 
 def test_validate_rejects_unknown_input_type():

@@ -17,7 +17,7 @@ from sqlmodel import Session, select
 
 from app.db import engine
 from app.executor import execute
-from app.graph import validate_inputs
+from app.graph import graph_error, validate_inputs
 from app.models import (
     EVENT_DONE,
     EVENT_ERROR,
@@ -87,6 +87,15 @@ def _prepare_run(pipeline_id: int, inputs: dict) -> tuple[int, dict]:
         # graph 컬럼이 NULL이어도 None 대신 빈 그래프로 둔다(존재하는데 404로 오인하지 않게 —
         # 실행 시 validate_graph가 '빈 그래프'로 명확히 거부한다).
         graph = pipeline.graph or {"nodes": [], "edges": []}
+
+        # 구조계약: 실행 불가능한 모양의 그래프(Input/Output 개수·사이클·Agent model 누락 등)는
+        # Run을 만들기 전에 422로 거부한다(유령 Run 방지). 입력 검증보다 '먼저' 둔다 — 그래프가
+        # 망가지면 validate_inputs가 None(검증 스킵)을 돌려주므로(graph.py), 구조 검사가 그
+        # 빈틈의 게이트다. execute()도 내부에서 validate_graph를 다시 부른다(§13 워커 자기방어)
+        # → 이건 '추가' 게이트지 대체가 아니다.
+        struct_error = graph_error(graph)
+        if struct_error is not None:
+            raise HTTPException(status_code=422, detail=struct_error)
 
         # 입력계약(Phase 1): inputSchema와 안 맞는 입력은 Run을 만들기 전에 422로 거부한다.
         error = validate_inputs(graph, inputs)

@@ -1,16 +1,14 @@
 # agent-system
 
-## Architecture
-
-[./Architecture.md](./Architecture.md) 참조
+A web-based node editor and agent workflow execution/monitoring system that allows users to visually design, execute, and monitor workflows by assembling and connecting AI agents like components via drag-and-drop.
 
 ## Design Systems
 
-[./DESIGN.md](./DESIGN.md) 참조
+Refer to [./DESIGN.md](https://www.google.com/search?q=./DESIGN.md)
 
-## 참고 문서
+## References
 
-무조건 공식문서 확인 후 개발하기!
+Always check the official documentation before developing!
 
 - Pydantic AI: https://ai.pydantic.dev/ (Agent, `run_stream_events`, `StructuredDict`, `Tool.from_schema`, `output_validator`, deps)
 - React Flow v12: https://reactflow.dev/ (custom nodes, drag&drop, `updateNodeData`, `toObject`)

@@ -171,8 +171,9 @@ def test_missing_required_rejected(client):
     assert r.status_code == 422
 
 
-def test_null_graph_not_reported_as_404(client):
-    """graph 컬럼이 NULL인 파이프라인은 404로 오인되지 않고, 빈 그래프 에러로 마감된다(#4)."""
+def test_null_graph_rejected_as_422(client):
+    """graph 컬럼이 NULL(=빈 그래프)인 파이프라인은 404도, 200+비동기실패도 아니라,
+    Run을 만들기 전에 동기 422로 거부된다(구조계약 게이트, #4)."""
     import app.runs
     from sqlmodel import Session
 
@@ -187,9 +188,37 @@ def test_null_graph_not_reported_as_404(client):
         pid = p.id
 
     r = c.post("/api/runs/start", json={"pipeline_id": pid, "inputs": {}})
-    assert r.status_code == 200                          # 404 아님(존재하는 파이프라인)
-    body = _poll(c, r.json()["run_id"], lambda b: b["status"] == STATUS_ERROR)
-    assert body["status"] == STATUS_ERROR                # 빈 그래프 → 백그라운드에서 error로 마감
+    assert r.status_code == 422                          # 빈 그래프는 Run 만들기 전 거부(404 아님)
+
+
+def test_structurally_invalid_graph_rejected_at_start(client):
+    """구조가 잘못된 그래프(예: Output 노드 없음)는 실행 전 동기 422로 거부되고 유령 Run이 안 생긴다."""
+    import app.runs
+    from sqlmodel import Session, select
+
+    from app.models import Pipeline, Run
+
+    c, _ = client
+    bad_graph = {                                        # Output 노드가 없음 → validate_graph가 거부
+        "nodes": [
+            {"id": "in", "type": "input", "data": {"label": "질문지", "inputSchema": []}},
+            {"id": "ag", "type": "agent", "data": {"label": "A", "model": "anthropic:claude-haiku-4-5"}},
+        ],
+        "edges": [{"id": "e1", "source": "in", "target": "ag"}],
+    }
+    with Session(app.runs.engine) as s:
+        p = Pipeline(name="noout", graph=bad_graph)
+        s.add(p)
+        s.commit()
+        s.refresh(p)
+        pid = p.id
+
+    r = c.post("/api/runs/start", json={"pipeline_id": pid, "inputs": {}})
+    assert r.status_code == 422
+    assert "Output" in r.json()["detail"]               # 사람이 읽을 한국어 이유가 그대로 전달됨
+
+    with Session(app.runs.engine) as s:                 # 유령 Run이 안 생겼는지 확인
+        assert s.exec(select(Run).where(Run.pipeline_id == pid)).all() == []
 
 
 def test_env_timeout_fallbacks(monkeypatch):

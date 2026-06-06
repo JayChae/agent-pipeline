@@ -70,6 +70,7 @@ def validate_graph(graph: dict) -> None:
     - 빈 그래프 거부
     - Input 정확히 1개, Output 정확히 1개
     - Agent 노드 label 고유성(겹치면 fan-in 상류 출력이 조용히 덮어써짐 → §4·§7)
+    - Agent 노드 model 필수(없으면 실행 시 KeyError → 미리 명확히 거부)
     """
     nodes = graph["nodes"]
     edges = graph["edges"]
@@ -91,13 +92,21 @@ def validate_graph(graph: dict) -> None:
                 f"알 수 없는 입력 타입입니다: {f.get('type')!r} (허용: {sorted(ALLOWED_INPUT_TYPES)})"
             )
 
-    # Agent label 고유성: upstream을 label로 키잉하므로 중복은 출력 덮어쓰기를 부른다.
-    labels = [n["data"].get("label") for n in nodes if n["type"] == AGENT]
+    # Agent 노드 검사 — 한 번 거른 뒤(agents) 두 규칙을 차례로 확인한다.
+    agents = [n for n in nodes if n["type"] == AGENT]
+    # ① label 고유성: upstream을 label로 키잉하므로 중복은 fan-in 출력을 조용히 덮어쓴다(§4·§7).
     seen = set()
-    for label in labels:
+    for n in agents:
+        label = (n.get("data") or {}).get("label")
         if label in seen:
             raise ValueError(f"Agent 노드 label이 중복됩니다: {label!r} (label은 고유해야 함)")
         seen.add(label)
+    # ② model 필수: 없으면 실행 시 build_agent가 data["model"] KeyError로 죽어 불친절한
+    #    메시지로 run이 error 마감된다 → 곧 비개발자가 노드를 조립하므로 미리 거부(§4·§7).
+    for n in agents:
+        data = n.get("data") or {}
+        if not data.get("model"):
+            raise ValueError(f"Agent 노드에 model이 없습니다 (label={data.get('label')!r})")
 
     # 모든 엣지의 양끝이 실제 노드를 가리키는지 — 끊긴 엣지(노드 삭제 후 남은 선)는
     # topo_sort/gather_upstream에서 알 수 없는 KeyError로 죽으므로 여기서 먼저 막는다.
@@ -106,6 +115,22 @@ def validate_graph(graph: dict) -> None:
         for end in (e["source"], e["target"]):
             if end not in node_ids:
                 raise ValueError(f"엣지가 존재하지 않는 노드를 가리킵니다: {end!r}")
+
+
+def graph_error(graph: dict) -> str | None:
+    """validate_graph를 '오류 문자열 or None' 모양으로 감싼다(validate_inputs와 같은 형태).
+
+    구조가 잘못됐으면 사람이 읽을 오류 문자열, 정상이면 None을 돌려준다(예외를 안 던짐).
+    /runs/start 게이트가 이걸 받아 422로 변환한다 — validate_graph의 ValueError가 워커
+    스레드를 넘어 500으로 새는 걸 여기 한곳에서 막는다. 검증 '규칙'은 여전히 validate_graph
+    한곳에만 있다(불변식 ⑤). 이건 HTTP 입구용 얇은 어댑터일 뿐이고, execute()는 그대로
+    raise하는 validate_graph를 직접 쓴다(§13 워커 자기방어).
+    """
+    try:
+        validate_graph(graph)
+    except ValueError as e:
+        return str(e)
+    return None
 
 
 def topo_sort(nodes: list[dict], edges: list[dict]) -> list[dict]:

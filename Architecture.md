@@ -299,13 +299,15 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 
 | 메서드 | 경로                  | 용도                                                                                                | 상태 |
 | ------ | --------------------- | --------------------------------------------------------------------------------------------------- | ---- |
-| POST   | `/api/runs/start`     | **입력 검증(422) → Run 생성 → executor 백그라운드 시작 → `{run_id}` 즉시 반환.** 바디 `{ pipeline_id, inputs }` | ✅ |
+| POST   | `/api/runs/start`     | **구조·입력 검증(422) → Run 생성 → executor 백그라운드 시작 → `{run_id}` 즉시 반환.** 바디 `{ pipeline_id, inputs }` | ✅ |
 | GET    | `/api/runs/{id}`      | **폴링**: run 상태 + 노드별 최신 상태/출력. **증분**: `?since=<seq>`면 이후 바뀐 노드만 + `cursor`        | ✅ |
 | POST   | `/api/runs/{id}/cancel` | 실행 중 백그라운드 task를 `task.cancel()`. 멱등                                                       | ✅ |
 | —      | `/api/pipelines` CRUD | Pipeline 목록/생성/조회/수정/삭제 (`toObject()` JSON 저장·복원)                                       | ⬜ Phase 7 |
 | GET    | `/api/runs`, `/api/runs/{id}/logs` | 실행 이력 / 과거 run 재생(seq 정렬)                                                       | ⬜ Phase 7 |
 
-> **입력 계약(Phase 1, ✅)**: `start_run` → `_prepare_run`이 **한 세션(=한 트랜잭션)에서** 파이프라인 조회 → `validate_inputs(graph, inputs)` → Run 생성을 처리한다. 잘못된 입력 타입·필수 누락은 **Run을 만들기 전에 422**로 거부(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단). 없는 파이프라인은 404.
+> **구조·입력 계약(✅)**: `start_run` → `_prepare_run`이 **한 세션(=한 트랜잭션)에서** 파이프라인 조회(없으면 404) → **`graph_error(graph)` 구조 검사(422)** → `validate_inputs(graph, inputs)` 입력 검사(422) → Run 생성을 처리한다. 구조 검사를 입력보다 **먼저** 두는 이유: 그래프가 망가지면 `validate_inputs`가 None(검증 스킵)을 돌려주므로, 구조 검사가 그 빈틈의 게이트다. 둘 다 **Run을 만들기 전에** 422로 거부(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단). `graph_error`는 `execute()`가 직접 쓰는 raise 스타일 `validate_graph`를 `validate_inputs`와 같은 '문자열 or None' 모양으로 감싼 HTTP 입구용 어댑터다 — 검증 규칙은 `validate_graph` 한곳에만 있고, `execute()`의 내부 `validate_graph`는 그대로 둔다(§13 워커 자기방어 = 시작 검증은 '추가'지 대체가 아님).
+>
+> **(⬜ Phase 7 TODO)** 권위 있는 구조 게이트는 Pipeline CRUD **저장 시점**으로 옮긴다(같은 `graph_error` 재사용) → 잘못된 그래프가 아예 저장되지 않게 한다. 그러면 이 start 게이트는 백업(belt-and-suspenders)이 된다.
 >
 > **주의**: `validate_inputs`는 **요청 inputs**만 본다. 실행 시 `build_deps`는 `sampleInputs`를 깔고 inputs로 덮어 병합한다(§7). 즉 *샘플값에만 있는 필수 필드*는 422가 난다 — 프로덕션에선 외부 호출자가 필수값을 직접 보내야 하므로 **올바른(엄격) 동작**. 플레이그라운드에서 샘플값으로도 돌리려면 그 UI를 만들 때 정한다(Phase 7).
 
@@ -359,7 +361,7 @@ def validate_inputs(graph, inputs) -> str | None:   # 맞으면 None, 어긋나�
 
 ```python
 # graph.py — UI 데이터를 그대로 소비하는 순수 함수
-def validate_graph(graph):    # Input 1·Output 1·빈 그래프 거부·입력타입 허용목록·Agent label 고유·끊긴 엣지 거부
+def validate_graph(graph):    # Input 1·Output 1·빈 그래프 거부·입력타입 허용목록·Agent label 고유·Agent model 필수·끊긴 엣지 거부
 def topo_sort(nodes, edges):  # Kahn. 사이클이면 ValueError
 def gather_upstream_outputs(node, edges, outputs, nodes_by_id):  # 직속 상류 Agent 출력을 {label: out}로
 def build_deps(input_node, inputs):  # inputSchema + (sampleInputs ⊕ inputs) → NodeDeps
@@ -431,6 +433,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
   - `pydantic-ai-slim[openai,anthropic]>=1.106,<2` — v2에서 동작 변경(bare `openai:` 등)이라 상한
   - `sqlmodel>=0.0.38,<0.1` · `python-dotenv>=1.2,<2`
   - `jsonschema>=4.26,<5` — 출력 스키마 + 입력 계약 검증(§4·§6·§7)
+  - `genai-prices>=0.0.56,<1` · `anyio>=4,<5` — 비용계산(metrics)·스레드 오프로드(runs/runlog/main). 직접 import하므로 명시(전엔 pydantic-ai/starlette에 묻어 따라옴)
   - (dev) `pytest>=8,<9`
   - `.env`: `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `FRONTEND_ORIGIN` / `RUN_TIMEOUT_SECONDS`(기본 120)
 - **frontend** (⬜ Phase 7): `react@^19` · `@xyflow/react@^12` · `axios` · `react-router-dom@^7` · `tailwindcss@^4`(+`@tailwindcss/vite`) · shadcn. (`@microsoft/fetch-event-source`는 SSE 단계에서만.)

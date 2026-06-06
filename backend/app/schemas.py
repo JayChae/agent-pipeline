@@ -24,7 +24,11 @@ class RunStartResponse(BaseModel):
 
 class NodeState(BaseModel):
     """폴링 응답에서 노드 1개의 최신 상태. LogEvent.data를 그대로 펼친 모양이라
-    done 행에만 채워지는 필드(output·tokens 등)는 전부 선택값으로 둔다."""
+    done 행에만 채워지는 필드(output·tokens 등)는 전부 선택값으로 둔다.
+
+    주의: pydantic 기본값(extra="ignore")이라 여기 정의되지 않은 LogEvent.data 키는
+    이 응답에서 조용히 사라진다. 새 이벤트 필드를 emit에 추가할 때(예: Phase 2 Router의
+    status="skipped", Phase 6 도구 관련 키)는 프론트에 보이도록 여기에도 필드를 같이 추가할 것."""
 
     status: str                       # running | done | error
     output: Any | None = None
