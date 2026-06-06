@@ -27,8 +27,10 @@ SAMPLE_GRAPH = {
             "type": "input",
             "data": {
                 "label": "질문지",
-                "questionnaire": [{"id": "q1", "question": "사고 일시는 언제입니까?"}],
-                "answers": {"q1": "작년쯤"},  # 우 패널 샘플 답변(실행 답변에 덮어써질 수 있음)
+                "inputSchema": [
+                    {"id": "q1", "label": "사고 일시는 언제입니까?", "type": "paragraph", "required": True},
+                ],
+                "sampleInputs": {"q1": "작년쯤"},  # 우 패널 샘플 입력(실행 입력에 덮어써질 수 있음)
             },
         },
         {
@@ -57,8 +59,8 @@ SAMPLE_GRAPH = {
     ],
 }
 
-# 실행 시 답변(얇은=불충분한 답변). 우 패널 샘플 답변을 덮어쓴다(§4).
-SAMPLE_INPUTS = {"answers": {"q1": "작년쯤"}}
+# 실행 시 입력(얇은=불충분한 값). 우 패널 샘플 입력을 덮어쓴다(§4).
+SAMPLE_INPUTS = {"q1": "작년쯤"}
 
 
 def make_console_emit():

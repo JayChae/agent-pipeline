@@ -30,8 +30,8 @@ DATA = {
 }
 
 DEPS = NodeDeps(
-    questionnaire=[{"id": "q1", "question": "사고 일시는 언제입니까?"}],
-    answers={"q1": "작년쯤"},          # 얇은(불충분한) 답변
+    inputs={"q1": "작년쯤"},          # 얇은(불충분한) 입력
+    input_schema=[{"id": "q1", "label": "사고 일시는 언제입니까?", "type": "paragraph", "required": True}],
 )
 
 
@@ -85,15 +85,3 @@ def test_empty_schema_falls_back_to_text():
     with agent.override(model=TestModel()):
         result = agent.run_sync("자유 텍스트", deps=DEPS)
     assert isinstance(result.output, str)                 # dict가 아니라 텍스트
-
-
-def test_questionnaire_accepts_ui_panel_keys():
-    """deps 계약({id,question})과 UI 패널 표기({questionId,questionText}) 둘 다 허용."""
-    deps = NodeDeps(
-        questionnaire=[{"questionId": "q1", "questionText": "사고 일시는?"}],  # UI 패널 표기
-        answers={"q1": "작년쯤"},
-    )
-    agent = build_agent(DATA)
-    with agent.override(model=TestModel()):
-        result = agent.run_sync("재질문", deps=deps)       # KeyError 없이 실행되면 통과
-    assert {"missing_info", "followup_questions"} <= result.output.keys()

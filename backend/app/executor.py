@@ -33,7 +33,7 @@ from app.models import (
 
 # Agent에 넘기는 사용자 메시지의 기본값. "무엇을 하라"는 systemPrompt가, 데이터는 deps가
 # 담으므로 사용자 메시지는 얇은 트리거면 충분(§7). 노드가 userPrompt를 지정하면 그걸 쓴다.
-DEFAULT_USER_PROMPT = "위 맥락(질문지·답변·이전 단계 결과)을 바탕으로 지시된 작업을 수행하세요."
+DEFAULT_USER_PROMPT = "위 맥락(입력·이전 단계 결과)을 바탕으로 지시된 작업을 수행하세요."
 
 
 async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout: float | None = None) -> dict:
@@ -41,7 +41,7 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout:
 
     인자:
         graph: {"nodes": [...], "edges": [...]} (React Flow toObject())
-        inputs: {"answers": {questionId: answerText}} — 실행 시 답변(우 패널 샘플보다 우선)
+        inputs: {fieldId: value} — 실행 시 입력값(우 패널 샘플보다 우선)
         emit: async (node_id, event, data) — 상태/결과를 기록(보통 runlog.make_emit)
         model_override: 테스트/CLI에서 TestModel 등을 주입(기본 None=노드 자기 모델 사용)
         timeout: Agent 1회 호출의 제한 시간(초). None이면 무제한(CLI·기존 테스트). A4가 비용

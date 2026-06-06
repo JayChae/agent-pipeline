@@ -146,7 +146,7 @@ async def _run_in_background(run_id: int, graph: dict, inputs: dict) -> None:
 @router.post("/start", response_model=RunStartResponse)
 async def start_run(req: RunStartRequest) -> RunStartResponse:
     """Run 생성 + executor를 백그라운드로 시작 + {run_id} 즉시 반환."""
-    inputs = {"answers": req.answers}                   # executor가 받는 형식(run_cli SAMPLE_INPUTS와 동일)
+    inputs = req.inputs                                 # executor가 받는 형식(run_cli SAMPLE_INPUTS와 동일)
     created = await anyio.to_thread.run_sync(_create_run, req.pipeline_id, inputs)
     if created is None:
         raise HTTPException(status_code=404, detail="pipeline을 찾을 수 없습니다.")

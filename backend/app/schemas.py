@@ -10,10 +10,10 @@ from pydantic import BaseModel
 
 
 class RunStartRequest(BaseModel):
-    """POST /api/runs/start 의 바디 — 어떤 파이프라인을 어떤 답변으로 실행할지."""
+    """POST /api/runs/start 의 바디 — 어떤 파이프라인을 어떤 입력으로 실행할지."""
 
     pipeline_id: int
-    answers: dict[str, str]   # {questionId: answerText}
+    inputs: dict[str, Any]   # {fieldId: value}
 
 
 class RunStartResponse(BaseModel):

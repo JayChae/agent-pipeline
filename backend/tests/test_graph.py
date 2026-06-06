@@ -115,13 +115,21 @@ def test_gather_keeps_str_outputs():
 
 # --- build_deps -------------------------------------------------------------
 
-def test_build_deps_run_answers_override_sample():
+def test_build_deps_run_inputs_override_sample():
     input_node = {
         "data": {
-            "questionnaire": [{"questionId": "q1", "questionText": "사고 일시는?"}],  # UI 표기
-            "answers": {"q1": "샘플답변"},
+            "inputSchema": [{"id": "q1", "label": "사고 일시는?", "type": "paragraph", "required": True}],
+            "sampleInputs": {"q1": "샘플답변"},
         }
     }
-    deps = build_deps(input_node, {"answers": {"q1": "실행답변"}})
-    assert deps.questionnaire == [{"id": "q1", "question": "사고 일시는?"}]  # 정규화됨
-    assert deps.answers["q1"] == "실행답변"  # 실행 답변이 샘플을 덮어씀(§4)
+    deps = build_deps(input_node, {"q1": "실행답변"})
+    assert deps.input_schema == [{"id": "q1", "label": "사고 일시는?", "type": "paragraph", "required": True}]
+    assert deps.inputs["q1"] == "실행답변"  # 실행 입력이 샘플을 덮어씀(§4)
+
+
+def test_build_deps_tolerates_null_fields():
+    """inputSchema/sampleInputs가 JSON에서 null이어도 기본값으로 안전 처리(크래시 방지)."""
+    input_node = {"data": {"inputSchema": None, "sampleInputs": None}}
+    deps = build_deps(input_node, {"q1": "실행값"})
+    assert deps.input_schema == []          # None → [] 로 안전
+    assert deps.inputs == {"q1": "실행값"}   # None → {} 위에 실행 입력만

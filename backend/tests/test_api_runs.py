@@ -76,7 +76,7 @@ def test_start_poll_done(client, monkeypatch):
     c, pipeline_id = client
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
 
-    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}})
+    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}})
     assert r.status_code == 200
     run_id = r.json()["run_id"]
 
@@ -95,7 +95,7 @@ def test_incremental_polling(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
     ).json()["run_id"]
 
     # since 없이 끝까지 폴링 → 전체 노드 + cursor.
@@ -121,7 +121,7 @@ def test_cancel(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", _sleeping_model(5))
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
     ).json()["run_id"]
 
     # Agent 노드가 실행(sleep)에 들어갈 때까지 기다렸다가 취소.
@@ -141,7 +141,7 @@ def test_timeout(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", _sleeping_model(5))
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
     ).json()["run_id"]
 
     body = _poll(c, run_id, lambda b: b["status"] == STATUS_ERROR)
@@ -153,7 +153,7 @@ def test_timeout(client, monkeypatch):
 def test_404(client):
     """없는 pipeline으로 start, 없는 run으로 폴링하면 404."""
     c, _ = client
-    assert c.post("/api/runs/start", json={"pipeline_id": 999999, "answers": {}}).status_code == 404
+    assert c.post("/api/runs/start", json={"pipeline_id": 999999, "inputs": {}}).status_code == 404
     assert c.get("/api/runs/999999").status_code == 404
 
 

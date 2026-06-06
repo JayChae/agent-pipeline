@@ -9,7 +9,7 @@
     edge = {"id": str, "source": <node id>, "target": <node id>}
 """
 
-from app.agent_factory import NodeDeps, question_id_of, question_text_of
+from app.agent_factory import NodeDeps
 
 # 노드 타입 문자열을 한곳에서 정의(오타로 조용히 안 맞는 일 방지).
 INPUT, AGENT, OUTPUT = "input", "agent", "output"
@@ -96,7 +96,7 @@ def gather_upstream_outputs(
 ) -> dict:
     """이 노드의 직속 상류(들어오는 엣지의 출발 노드) 중 Agent 출력만 모은다(§4·§7).
 
-    Input 노드 출력(None)은 제외 — 질문지·답변은 이미 deps로 주입되므로 중복 방지.
+    Input 노드 출력(None)은 제외 — 입력은 이미 deps로 주입되므로 중복 방지.
     반환: {agentLabel: 그 노드 출력 dict}. fan-in이면 여러 개.
     """
     upstream: dict[str, dict] = {}
@@ -113,15 +113,12 @@ def gather_upstream_outputs(
 
 
 def build_deps(input_node: dict, inputs: dict) -> NodeDeps:
-    """Input 노드 + 실행 답변(inputs)을 NodeDeps로 정규화하는 seam(§7).
+    """Input 노드 + 실행 입력(inputs)을 NodeDeps로 만드는 seam(§7).
 
-    - questionnaire를 정규 계약 {id, question}로 통일(UI 표기 {questionId,questionText}도 수용).
-    - 답변은 Input 노드의 샘플 답변 위에 실행 답변(inputs["answers"])을 덮어쓴다(실행 답변 우선, §4).
+    - input_schema는 Input 노드 데이터를 그대로 사용(정규화 불필요).
+    - 값은 Input 노드의 샘플 입력 위에 실행 입력을 덮어쓴다(실행값 우선, §4).
     """
     data = input_node["data"]
-    questionnaire = [
-        {"id": question_id_of(q), "question": question_text_of(q)}
-        for q in data.get("questionnaire", [])
-    ]
-    answers = {**data.get("answers", {}), **inputs.get("answers", {})}
-    return NodeDeps(questionnaire=questionnaire, answers=answers, upstream={})
+    schema = data.get("inputSchema") or []          # 키가 없거나 JSON null이어도 [] 보장
+    merged = {**(data.get("sampleInputs") or {}), **inputs}
+    return NodeDeps(inputs=merged, input_schema=schema, upstream={})
