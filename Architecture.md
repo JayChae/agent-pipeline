@@ -340,8 +340,12 @@ MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로
 
 **agent_factory 핵심 규칙**:
 
-- 모델 문자열 **핀 고정**: bare `openai:` 금지(deprecated, v2에서 동작 변경) → `openai-chat:` / `openai-responses:` 사용. Anthropic은 `anthropic:claude-...`.
-- 동적 출력: 우 패널의 JSON 스키마로 `StructuredDict(json_schema, name, description)` 빌드 — Pydantic AI가 **검증하지 않음** → **같은 스키마로 `@agent.output_validator`를 만들어 `jsonschema.validate()`로 검증**(실패 시 `ModelRetry(str(error))`로 재시도). 결과는 방어적으로 읽기.
+- 모델 문자열 **핀 고정**: bare `openai:` 금지(deprecated, v2에서 동작 변경) → `openai-chat:` / `openai-responses:` 사용. Anthropic은 `anthropic:claude-...`. **build_agent는 `Agent(..., defer_model_check=True)`로 빌드** → 빌드 시점에 API 키를 요구하지 않아 키 없이 단위 검증(`TestModel`/`agent.override`, §12)이 가능. 잘못된 모델 문자열은 실제 `run` 때 명확한 에러로 드러난다. (A2 확정)
+- 동적 출력: 우 패널의 JSON 스키마로 `StructuredDict(json_schema, name, description)` 빌드 — Pydantic AI가 **검증하지 않음** → **같은 스키마로 `@agent.output_validator`를 만들어 `jsonschema`로 검증**(실패 시 `ModelRetry`로 재시도). 결과는 방어적으로 읽기. **A2에서 확정한 세부**:
+  - 검사기는 빌드 시점에 `jsonschema.Draft202012Validator(schema)`로 **1번만 컴파일**해 validator가 재사용 → 재시도마다 재파싱하는 낭비 제거.
+  - validator는 **`jsonschema.ValidationError`만 잡아** `ModelRetry`로 보낸다. 스키마 자체가 잘못된 경우의 `SchemaError`는 **설정 버그**이므로 잡지 않고 그대로 터뜨려 무한 재시도를 막는다.
+  - build_agent가 **빌드 시점에 스키마를 검증**(`type=="object"` + `Draft202012Validator.check_schema`)하고 잘못되면 명확한 `ValueError`를 던진다 → **A3 executor는 `build_agent(node.data)` 호출을 try/except로 감싸 그 노드만 `error`로** 만들어 그래프 전체가 죽지 않게 한다.
+  - `StructuredDict`의 `description`엔 노드 systemPrompt(역할)를 넘겨 모델/로그가 노드를 식별하게 돕는다. 단 `name`은 **제공자(OpenAI/Anthropic) 툴 이름 charset 제약**(`^[a-zA-Z0-9_-]+$`)이 있어 label(공백·한글 가능)을 그대로 쓰지 않고 안전한 상수로 둔다.
 - **데이터는 deps 한 통로로**: 질문지/답변+**상류 출력**을 `NodeDeps`에 담아 하나의 `@agent.system_prompt(ctx)`로 주입(프롬프트 문자열에 박지 않음). 역할(task)=우 패널 systemPrompt, 데이터(context)=deps로 분리 → 아래 코드. 타입드 와이어링(출력↔입력 스키마 강제 일치)은 의도적으로 로드맵(§11)으로 미룬다 — MVP는 텍스트 주입으로 충분.
 - **질문별 범위 좁히기(questionId)**: 노드 설정의 `questionId`를 build_agent에서 캡처해 `inject_context`가 그 질문만 주입(없으면 전체). deps는 갈래마다 새로 안 만들고 **주입 시점에 필터** → 갈래 파이프(§4)에서 "질문k 에이전트가 질문k만 보기"가 노드 설정 한 줄로 해결.
 - 확장 지점: 새 역할은 **노드 타입 추가가 아니라 기존 Agent 노드의 프롬프트·출력 스키마 설정**으로 끝난다. 진짜 새 노드 타입(예: Tool 노드)만 `agent_factory` 분기를 늘린다.
@@ -350,7 +354,9 @@ MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로
 # 데이터 주입 — 질문지/답변/상류출력을 deps 한 통로로 (역할=프롬프트, 데이터=deps)
 @dataclass
 class NodeDeps:
-    questionnaire: list[dict]   # [{id, question}]
+    questionnaire: list[dict]   # [{id, question}] — 정규 계약. (UI 패널은 {questionId, questionText}로
+                                #   적으므로(§4) A3 executor의 build_deps seam이 여기서 1번 정규화한다.
+                                #   build_deps가 생기기 전까지는 inject_context가 두 표기를 모두 받아 둔다.)
     answers: dict[str, str]     # {questionId: answer}
     upstream: dict[str, dict]   # {nodeLabel: 그 노드의 출력 dict} — 직속 상류
 
@@ -415,6 +421,7 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
   - `sqlmodel>=0.0.38,<0.1`
   - `python-dotenv>=1.2,<2`
   - `jsonschema>=4.26,<5` — 출력 스키마 검증(§4·§7)
+  - (dev) `pytest>=8,<9` — `[project.optional-dependencies] dev`로 분리(`pip install -e ".[dev]"`). 단위 검증용(§12, A2부터).
   - `.env`에서 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 로드(rpa 서비스와 동일 방식).
 - **frontend** (`package.json`):
   - `react@^19.2.7`, `react-dom@^19.2.7`

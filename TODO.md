@@ -53,7 +53,7 @@
   - **검증**: 서버 기동 시 `dev.db`와 3테이블 생성(`/docs`에서 확인) + WAL 파일(`dev.db-wal`) 생김 + `PRAGMA busy_timeout` 조회값 ≠ 0 + 일부러 `running`으로 남긴 묵은 Run이 재기동 시 `error`로 마감됨(리퍼). (CORS는 B7 폴링이 차단 없이 동작으로 확인.) → **4기준 전부 통과.**
   - **구현 중 보강(코드리뷰 반영)**: ① datetime은 **naive UTC**(`utc_now()`)로 통일 — SQLite가 tz 못 지켜 비교 시 `TypeError` 방지(§5). ② **`PRAGMA foreign_keys=ON`** 추가 — FK 선언이 실제 강제되게(§5·§7). ③ WAL은 `init_db` 1회, busy_timeout·FK는 connect 리스너로(연결마다). ④ 리퍼는 `anyio.to_thread`로 오프로드. ⑤ DB 경로 절대경로 고정. ⑥ CORS 출처 `.env`의 `FRONTEND_ORIGIN`으로 설정 가능(§11).
 
-- [ ] **A2. agent_factory 단위 확인** — *§4, §7, §12* ← **가장 먼저 오는 가치 검증**
+- [x] **A2. agent_factory 단위 확인** — *§4, §7, §12* ✅ **완료** ← **가장 먼저 오는 가치 검증**
   - **할 일**: 손으로 쓴 `node.data` dict 1개 → `build_agent` → `run_sync`로 재질문 dict(`{missing_info, followup_questions}`)가 나오고 output_validator를 통과하는지 확인.
   - **방법**: `agent_factory.py`에 `build_agent(node.data)` — 모델 문자열 핀(`anthropic:...` / `openai-chat:...`, bare `openai:` 금지), 출력 스키마 JSON → `StructuredDict(schema)`, **같은 스키마**로 `@agent.output_validator`(`jsonschema.validate`, 실패 시 `ModelRetry`), `NodeDeps` + `@agent.system_prompt`로 deps 주입(§7 코드). API 키 없으면 `TestModel`로, **재시도 경로는** 일부러 틀린 출력을 내는 `FunctionModel`로 검증.
   - **검증**: 정상 → 키 채워진 재질문 dict + 검증 통과 / 틀린 출력(FunctionModel) → `ModelRetry` 재시도 발동.
