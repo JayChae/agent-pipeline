@@ -3,12 +3,12 @@
 > 마우스 드래그앤드롭으로 Pydantic AI 에이전트·툴을 배치·연결하고, LLM 워크플로우를
 > 시각적으로 설계·실행·모니터링하는 웹 기반 노드 에디터.
 
-| 항목 | 내용 |
-|---|---|
-| 문서 상태 | 설계 확정 (구현 전) |
-| 작성일 | 2026-06-06 |
-| 대상 독자 | 개발자 중심 — 입문자는 **부록 B 용어 설명**과 [비개발자용 문서](./Archtecture_non_developers.md) 병행 |
-| 1차 목표 | 소장(訴狀) 질문지에 대한 **재질문(follow-up) 생성 파이프라인** |
+| 항목      | 내용                                                                                                  |
+| --------- | ----------------------------------------------------------------------------------------------------- |
+| 문서 상태 | 설계 확정 (구현 전)                                                                                   |
+| 작성일    | 2026-06-06                                                                                            |
+| 대상 독자 | 개발자 중심 — 입문자는 **부록 B 용어 설명**과 [비개발자용 문서](./Architecture_non_developers.md) 병행 |
+| 1차 목표  | 소장(訴狀) 질문지에 대한 **재질문(follow-up) 생성 파이프라인**                                        |
 
 ---
 
@@ -17,10 +17,10 @@
 - **프론트엔드**: React + Vite + TS + `@xyflow/react`(React Flow v12) + Tailwind/shadcn — 드래그앤드롭 캔버스.
 - **백엔드**: FastAPI + Pydantic AI + SQLite(SQLModel) — 노드를 런타임에 Agent로 만들어 실행.
 - **실행 엔진**: 그래프 라이브러리 없이 **얇은 커스텀 실행기**(위상정렬 + 노드별 Agent 실행, ≈100줄).
-- **실시간**: **폴링**(브라우저가 ~1초마다 `/runs/{id}`를 GET)으로 노드별 상태/결과 표시 → 배관 최소. 타이핑 효과(토큰)가 필요해지면 나중에 SSE로 업그레이드([streaming-plumbing.md](./streaming-plumbing.md)).
+- **실시간**: **폴링**(브라우저가 ~1초마다 `/runs/{id}`를 GET)으로 노드별 상태/결과 표시 → 배관 최소. 타이핑 효과(토큰)가 필요해지면 나중에 SSE로 업그레이드
 - **노드**: **범용 Agent 노드 1종**을 조립. 역할은 **프롬프트 + 출력 스키마(UI에서 JSON으로 정의)** 로만 구분 → 같은 스키마를 `jsonschema`로 돌려 검증·자동 재시도(§4).
-- **흐름**: `Input → Agent(들) → Output` 단방향. 루프·되돌림 없음 → 그래프는 항상 단순 DAG.
-- **로그**: **DB에는 노드별 상태(running/done)와 최종 출력**만 저장(토큰 델타 미저장 → 행 폭증 방지).
+- **흐름**: `Input → Agent(들) → Output` 단방향. 루프·되돌림 없음 → 그래프는 항상 DAG. **갈래(fan-out)·합치기(fan-in)도 지원** — 한 Input에서 질문별로 갈라졌다가 통합 에이전트로 다시 모이는 구조 가능(§4 "갈래 파이프" 예시). MVP는 **순차 실행**(노드 하나씩, 병렬은 Phase 6).
+- **로그**: 모든 로그·비용을 **자체 LogsPage에서 관리**(외부 서비스 불필요). DB엔 노드별 상태(running/done)·최종 출력에 더해 **요약 지표(토큰·비용·소요시간·재시도)를 노드당 1행**으로 저장(토큰 *델타*는 미저장 → 행 폭증 방지).
 - **개발 원칙**: 모든 구현은 **공식문서를 확인한 뒤** 진행한다(추측 금지).
 - **설계 철학**: 의존성 최소, 새 개념 최소, UI 데이터(`{nodes, edges}`)를 백엔드가 1:1로 소비.
 
@@ -60,6 +60,7 @@ React + @xyflow/react 캔버스                  /api/pipelines    (CRUD)
 얇은 답변을 넣었을 때 부족한 부분에 대한 **재질문 목록**이 생성되어 화면에 표시되는 것을 end-to-end로 확인.
 
 **기존 환경과의 정합성** — 새 서비스는 회사의 기존 관행을 따른다.
+
 - Python은 이미 사용 중(`rpa/` 서비스): `python-dotenv` + `OPENAI_API_KEY`로 OpenAI 호출(`rpa/rpa_utils/open_ai.py`), 법률 도메인 모듈(`rpa/e_lawsuit/`) 존재.
 - 프론트는 Tailwind + shadcn을 이미 사용(`vwsFront/components.json`).
 
@@ -67,20 +68,20 @@ React + @xyflow/react 캔버스                  /api/pipelines    (CRUD)
 
 ## 2. 핵심 기술 결정과 근거
 
-| 항목 | 결정 | 이유 |
-|---|---|---|
-| 실행 엔진 | **얇은 커스텀 실행기** (pydantic-graph 미사용) | UI가 내놓는 `{nodes, edges}` JSON을 그대로 1:1 소비. 새 개념 없음. pydantic-graph 안정판은 엣지를 *파이썬 타입 주석*에 박는 구조라 UI 데이터와 맞지 않고(런타임 메타프로그래밍 필요), 데이터로 엣지를 만드는 GraphBuilder는 아직 **실험판(2.0 beta)** |
-| LLM 제공자 | **둘 다 — 노드별 드롭다운 선택** | `anthropic:claude-...` / `openai-chat:...` 문자열만 바꾸면 됨. 추가 비용 거의 0 |
-| 노드 모델 | **범용 Agent 노드 1종** | 도메인 특화 노드도, 프리셋·템플릿 개념도 없다. 역할은 우 패널의 프롬프트·출력 스키마 설정으로만 구분 → 노드 타입 1개. 파이프라인은 단방향 DAG(루프 없음) |
-| 출력 타입 | **UI JSON 스키마 → StructuredDict + output_validator(jsonschema)** | Pydantic AI 강점(출력 검증·자동 재시도)을 살리되 UI 자유도 유지. StructuredDict는 검증을 안 하므로(공식문서), 같은 JSON 스키마를 `jsonschema`로 돌려 직접 검증·재시도 |
-| 질문지 출처 | **Input 노드에 직접 입력** | 외부 의존성 0, MVP를 가장 빨리 검증 |
-| 실시간 통신 | **폴링**(1초 GET) — MVP | 노드 상태/결과만 보이면 충분. 배관 최소(Queue·SSE·sentinel 불필요). 타이핑 효과(토큰)가 필요하면 `emit`만 SSE로 바꿔 업그레이드 → [streaming-plumbing.md](./streaming-plumbing.md) |
-| 저장소 | **SQLite + SQLModel** | 클래스 1개 = 테이블 + 검증. 입문자가 배울 게 가장 적음. 그래프는 JSON 컬럼에 통째 저장 |
-| 프론트 빌드 | **Vite + React + TypeScript** | 빠르고 현대적 |
-| 인증/사용자 | **MVP는 단일 내부 사용자, 인증 없음** | 내부 도구. 나중에 User 테이블 추가는 쉬움(§9 참고) |
+| 항목        | 결정                                                               | 이유                                                                                                                                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 실행 엔진   | **얇은 커스텀 실행기** (pydantic-graph 미사용)                     | UI가 내놓는 `{nodes, edges}` JSON을 그대로 1:1 소비. 새 개념 없음. pydantic-graph 안정판은 엣지를 *파이썬 타입 주석*에 박는 구조라 UI 데이터와 맞지 않고(런타임 메타프로그래밍 필요), 데이터로 엣지를 만드는 GraphBuilder는 아직 **실험판(2.0 beta)** |
+| LLM 제공자  | **둘 다 — 노드별 드롭다운 선택**                                   | `anthropic:claude-...` / `openai-chat:...` 문자열만 바꾸면 됨. 추가 비용 거의 0                                                                                                                                                                       |
+| 노드 모델   | **범용 Agent 노드 1종**                                            | 도메인 특화 노드도, 프리셋·템플릿 개념도 없다. 역할은 우 패널의 프롬프트·출력 스키마 설정으로만 구분 → 노드 타입 1개. 파이프라인은 단방향 DAG(루프 없음)                                                                                              |
+| 출력 타입   | **UI JSON 스키마 → StructuredDict + output_validator(jsonschema)** | Pydantic AI 강점(출력 검증·자동 재시도)을 살리되 UI 자유도 유지. StructuredDict는 검증을 안 하므로(공식문서), 같은 JSON 스키마를 `jsonschema`로 돌려 직접 검증·재시도                                                                                 |
+| 질문지 출처 | **Input 노드에 직접 입력**                                         | 외부 의존성 0, MVP를 가장 빨리 검증                                                                                                                                                                                                                   |
+| 실시간 통신 | **폴링**(1초 GET) — MVP                                            | 노드 상태/결과만 보이면 충분. 배관 최소(Queue·SSE·sentinel 불필요). 타이핑 효과(토큰)가 필요하면 `emit`만 SSE로 바꿔 업그레이드(로드맵 §10 SSE 단계)                                                                    |
+| 저장소      | **SQLite + SQLModel**                                              | 클래스 1개 = 테이블 + 검증. 입문자가 배울 게 가장 적음. 그래프는 JSON 컬럼에 통째 저장                                                                                                                                                                |
+| 프론트 빌드 | **Vite + React + TypeScript**                                      | 빠르고 현대적                                                                                                                                                                                                                                         |
+| 인증/사용자 | **MVP는 단일 내부 사용자, 인증 없음**                              | 내부 도구. 나중에 User 테이블 추가는 쉬움(§9 참고)                                                                                                                                                                                                    |
 
 > **확장 보험**: 실행 로직을 **단일 seam** `execute(graph_def, inputs, emit)` 뒤에 숨긴다. `emit`은 MVP에선 **LogEvent 기록**(폴링이 읽음),
-> 나중에 SSE 타이핑이 필요하면 **큐로 흘려보내기**로 바뀐다. 진짜 병렬 실행/durable resume이 필요해지면 *이 함수 내부만* pydantic-graph로 교체.
+> 나중에 SSE 타이핑이 필요하면 **큐로 흘려보내기**로 바뀐다. 진짜 병렬 실행/durable resume이 필요해지면 _이 함수 내부만_ pydantic-graph로 교체.
 > UI·API·로그 계약은 바뀌지 않는다.
 
 > **개발 원칙(중요)**: 모든 구현은 라이브러리 **공식문서를 직접 확인한 뒤** 작성한다. Pydantic AI·React Flow·FastAPI·SQLModel은
@@ -160,40 +161,63 @@ agent-system/
 > 공통 규칙: 모든 노드 `data`에 런타임 필드 `status`(`idle`|`running`|`done`|`error`)와 `output`이 있다.
 > 실행 중 **프론트가 ~1초 폴링으로 받아** `updateNodeData`로 채운다. 노드 안의 `<input>/<textarea>`에는 반드시 `className="nodrag"`
 > (없으면 입력 대신 노드가 끌려감).
+> 저장(`toObject()`) 시 이 **런타임 필드(`status`/`output`)는 제외**한다 — 영속 그래프엔 설계만 담고, 실행 상태의 source는 LogEvent다(§5).
 
 ### (1) Input / 질문지 입력 — 시작 노드 (파이프당 1개)
+
 - **역할**: 질문지 + 고객 답변을 보관하고 deps로 하류 노드에 노출.
-- **입력**: 없음(루트). 실행 시 `/runs/start` 바디의 `{ answers }`가 이 노드 data에 병합됨.
+- **입력**: 없음(루트). 실행 시 `/runs/start` 바디의 `{ answers }`가 이 노드 data에 병합됨(**실행 답변이 우선** — 우 패널 샘플 답변은 플레이그라운드 기본값일 뿐 덮어써진다).
 - **출력(deps)**: `{ questionnaire: [{id, question}], answers: {questionId: answerText} }`.
 - **우 패널 설정**: 질문 목록 편집(`{questionId, questionText}` 리스트), (플레이그라운드용) 샘플 답변. 모델/프롬프트 없음.
 
 ### (2) Agent / 범용 LLM 노드 — **시스템의 핵심**
+
 도메인 특화 노드(예전의 Question Agent·Validator)를 따로 만들지 않는다. **노드 타입은 이 하나**이고,
 역할(추출/생성/검토)은 **우 패널에서 프롬프트 + 출력 스키마를 설정**하는 것만으로 정해진다. 별도 프리셋·템플릿 개념 없음.
 
 - **역할**: deps(질문지+답변)와 상류 노드 출력을 받아, 설정된 프롬프트로 LLM을 1회 실행하고 결과를 구조화 출력.
 - **입력 (모두 `deps` 한 통로로 — 역할=프롬프트 / 데이터=deps 분리)**:
   - `deps`(질문지+답변+**상류 출력**) — `deps_type`(`NodeDeps`)에 담아 **하나의 `@agent.system_prompt(ctx)`로 사람이 읽기 좋은 블록으로 주입**(프롬프트 문자열에 박지 않음). 구현은 §7.
-  - 상류 노드 출력 — `gather_upstream_outputs`(직속 상류=들어오는 엣지의 출발 노드)로 모아 `deps.upstream`에 실음. 선형 체인에선 "바로 앞 노드 1개".
+  - 상류 노드 출력 — `gather_upstream_outputs`(직속 상류=들어오는 엣지의 출발 노드)로 모아 `deps.upstream`에 실음. 선형 체인에선 "바로 앞 노드 1개", **합치기(fan-in) 노드에선 들어오는 엣지 수만큼 여러 개**(예: 통합검수 에이전트가 갈래 5개 출력을 한꺼번에 받음). **`upstream` 키는 label이므로 label이 겹치면 한 갈래 출력이 조용히 덮어써진다 → `validate_graph`가 Agent 노드 label 고유성을 강제(중복 시 ValueError).**
+  - (선택) `questionId` — 노드가 **특정 질문 하나에만 집중**하게 하는 필터. 설정하면 deps의 질문지·답변을 그 질문만 남겨 주입, 비우면 전체(예: 통합검수). 갈래 파이프(아래)의 핵심 장치.
   - 우 패널 systemPrompt(=task 지시)는 `Agent(system_prompt=...)`로 **따로** → 사용자 프롬프트엔 "무엇을 하라"만, 데이터 나열은 deps가 담당.
 - **출력(타입 지정)**: 우 패널에서 **출력 스키마를 JSON으로 정의** → `StructuredDict(json_schema)`로 빌드. StructuredDict는
   스스로 검증하지 않으므로(공식문서: 받은 JSON을 검증하지 않음), **같은 JSON 스키마로 `@agent.output_validator`를 만들어 `jsonschema.validate(data, schema)`로 검증**하고
   실패 시 `ModelRetry`로 재시도(`retries`)한다 → JSON 스키마 1개가 "모델 지시 + 결과 검증" 둘 다 담당. node id 키로 `outputs`에 저장.
-- **우 패널 설정**: label / **model 드롭다운** / systemPrompt / outputSchema(JSON) / retries. — 노드 설정 = 이게 전부.
+- **우 패널 설정**: label / **model 드롭다운** / systemPrompt / outputSchema(JSON) / retries / **(선택) questionId 드롭다운**. — 노드 설정 = 이게 전부.
   - model 후보: `anthropic:claude-sonnet-4-6`, `anthropic:claude-opus-4-8`, `anthropic:claude-haiku-4-5`, `openai-chat:<보유 모델 id>`.
+  - **questionId**: Input 노드의 질문 목록에서 고른다. 설정 시 이 에이전트는 그 질문·답변만 본다(나머지 질문은 deps에서 제외). 통합/집계 에이전트는 비워서 전체를 보게 한다. — 노드 타입은 그대로 1종, **설정만으로 "질문별 담당"을 표현**.
 - **역할은 설정으로 정의** (예시 — 프롬프트+스키마만 다르게 두면 됨):
-  - *재질문 생성*: 부족분을 메울 재질문 목록 생성 → 출력 `{ missing_info: string, followup_questions: string[] }`.
-  - *정보 추출*: 답변에서 핵심 정보 추출 → 출력 `{ fields: { <키>: string } }`.
-  - *충분성 검토*: 충분한지 한 번 판정 → 출력 `{ is_sufficient: bool, notes: string }`.
+  - _재질문 생성_: 부족분을 메울 재질문 목록 생성 → 출력 `{ missing_info: string, followup_questions: string[] }`.
+  - _정보 추출_: 답변에서 핵심 정보 추출 → 출력 `{ fields: { <키>: string } }`.
+  - _충분성 검토_: 충분한지 한 번 판정 → 출력 `{ is_sufficient: bool, notes: string }`.
   - 순수 텍스트만 필요하면 outputSchema를 비워 `output_type=str` → 더 단순한 `agent.run()`(MVP는 토큰 스트리밍 없음).
 
 ### (3) Output / 결과 — 종료 노드 (파이프당 1개)
+
 - **역할**: 상류 출력들을 모아 run의 최종 결과로. 보통 모든 Agent 출력을 한 리스트/딕트로 집계.
 - **출력**: `final_result`(JSON) → Run에 저장 + 로그 페이지 노출.
 
 > **1차 목표 파이프라인** = `Input → Agent(재질문 생성, 질문항목별로 여러 개 가능) → Output`.
 > 질문지 검토를 더 정교하게 하려면 `Input → Agent(추출) → Agent(생성) → Agent(검토) → Output`처럼
 > 같은 노드의 프롬프트·출력 스키마만 바꿔 잇는다. **새 노드 타입은 필요 없다.**
+
+#### 갈래 파이프 예시 — "손해배상 질문지 파이프" (fan-out → fan-in)
+
+질문지에 질문이 N개일 때, **질문마다 따로 갈래를 만들어** 각자 검토·재질문하고, 마지막에 **통합검수 에이전트**로 다시 모은다.
+
+```
+                  ┌→ 질문1 에이전트 → 질문1 재질문 에이전트 ┐
+질문지 Input ─────┼→ 질문2 에이전트 → 질문2 재질문 에이전트 ┼→ 통합검수 → Output
+ (N개 질문/답변)   └→ … (질문N까지)              …       ┘  에이전트
+```
+
+- **새 노드 타입 0개**: 전부 같은 Agent 노드. 갈래 구분은 각 노드의 **questionId**(자기 질문만 집중)와 **프롬프트·출력 스키마**로만 한다.
+  - _질문k 에이전트_(questionId=k): 그 답변의 충분성 판정/정보 추출 → 예 `{ is_sufficient, notes }`.
+  - _질문k 재질문 에이전트_(questionId=k): 상류(질문k 에이전트) 출력 + 그 답변을 보고 재질문 생성 → `{ missing_info, followup_questions[] }`.
+  - _통합검수 에이전트_(questionId 비움): 갈래 N개의 출력을 `deps.upstream`으로 한꺼번에 받아 중복 제거·우선순위·일관성 검토 → 최종 재질문 목록.
+- **그래프 모양**: Input은 outgoing N개(fan-out), 통합검수는 incoming N개(fan-in). 둘 다 DAG라 `validate_graph`(Input 1·Output 1)·`topo_sort`를 그대로 통과 — **실행 엔진 수정 불필요**.
+- **실행**: MVP는 순차(노드 하나씩, §7). 갈래가 많으면 LLM 호출이 줄줄이 이어져 느릴 수 있다(병렬은 Phase 6).
 
 ---
 
@@ -218,6 +242,8 @@ class Run(SQLModel, table=True):            # 1회 실행
     inputs: dict = Field(default={}, sa_column=Column(JSON))   # 질문지 답변
     final_result: dict | None = Field(default=None, sa_column=Column(JSON))
     error: str | None = None
+    total_tokens: int = 0                         # run 전체 토큰 합 (이력·비용 표시용)
+    total_cost: float = 0.0                       # tokens × 모델 단가 합 (자체 비용 관리)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     finished_at: datetime | None = None
 
@@ -234,24 +260,25 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 > **주의**: JSON 컬럼은 **새 dict로 재할당** 후 commit해야 변경이 반영된다(제자리 수정 금지).
 > 그래프는 노드 종류마다 모양이 달라 반정형이므로 **관계형 테이블로 쪼개지 않고** JSON으로 통째 저장한다.
 
-> **로그 입자**: MVP(폴링)는 노드별 **상태(running/done)와 최종 출력**만 LogEvent로 남긴다 → 노드당 몇 행(행 폭증 없음).
-> 폴링·재생 모두 이 행을 읽어 같은 화면을 그린다. (토큰 델타 저장은 SSE 타이핑 단계에서만, 그때도 노드 종료 시 최종 텍스트 1행만.)
+> **로그 입자**: MVP(폴링)는 노드별 **상태(running/done)·최종 출력**과 **요약 지표**를 LogEvent로 남긴다 → 노드당 몇 행(행 폭증 없음).
+> `done` 이벤트의 `data`에 `{ output, tokens, cost, duration_ms, attempts }`를 함께 기록한다(토큰은 Pydantic AI `result.usage()`에서, attempts는 output_validator 재시도 횟수). run 합계는 Run.`total_tokens`·`total_cost`로 적재 → 이력 목록에서 run별 비용을 한눈에.
+> 폴링·재생 모두 이 행을 읽어 같은 화면(**자체 LogsPage**)을 그린다 → **모든 로그·비용 관리가 이 사이트 안에서** 끝난다(외부 서비스 불필요). (토큰 *델타* 저장은 SSE 타이핑 단계에서만, 그때도 노드 종료 시 최종 텍스트 1행만.)
 
 ---
 
 ## 6. API 엔드포인트 (최소)
 
-| 메서드 | 경로 | 용도 |
-|---|---|---|
-| GET | `/api/pipelines` | Pipes 목록 (클라 검색/필터/페이지네이션) |
-| POST | `/api/pipelines` | 생성 `{ name, graph }` (graph = `toObject()`) |
-| GET | `/api/pipelines/{id}` | 에디터로 그래프 로드 |
-| PUT | `/api/pipelines/{id}` | 저장 (이름/그래프) |
-| DELETE | `/api/pipelines/{id}` | 삭제 |
-| POST | `/api/runs/start` | **`{run_id}` 즉시 반환**. 바디 `{ pipeline_id, answers }`. Run 생성 → executor를 **백그라운드 task로 시작**(노드 상태를 LogEvent에 기록). 플레이그라운드도 동일 엔드포인트(임시 graph+answers) |
-| GET | `/api/runs/{id}` | **폴링**: run 상태 + 노드별 최신 상태/출력 (프론트가 ~1초마다 호출) |
-| GET | `/api/runs` | 실행 이력 (Logs) |
-| GET | `/api/runs/{id}/logs` | 과거 run 재생 (seq 정렬, 라이브와 동일 모양) |
+| 메서드 | 경로                  | 용도                                                                                                                                                                                           |
+| ------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/pipelines`      | Pipes 목록 (클라 검색/필터/페이지네이션)                                                                                                                                                       |
+| POST   | `/api/pipelines`      | 생성 `{ name, graph }` (graph = `toObject()`)                                                                                                                                                  |
+| GET    | `/api/pipelines/{id}` | 에디터로 그래프 로드                                                                                                                                                                           |
+| PUT    | `/api/pipelines/{id}` | 저장 (이름/그래프)                                                                                                                                                                             |
+| DELETE | `/api/pipelines/{id}` | 삭제                                                                                                                                                                                           |
+| POST   | `/api/runs/start`     | **`{run_id}` 즉시 반환**. 바디 `{ pipeline_id, answers }`. Run 생성 → executor를 **백그라운드 task로 시작**(노드 상태를 LogEvent에 기록). 플레이그라운드도 동일 엔드포인트(임시 graph+answers) |
+| GET    | `/api/runs/{id}`      | **폴링**: run 상태 + 노드별 최신 상태/출력 (프론트가 ~1초마다 호출)                                                                                                                            |
+| GET    | `/api/runs`           | 실행 이력 (Logs)                                                                                                                                                                               |
+| GET    | `/api/runs/{id}/logs` | 과거 run 재생 (seq 정렬, 라이브와 동일 모양)                                                                                                                                                   |
 
 ---
 
@@ -259,7 +286,7 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 
 ```python
 # graph.py — UI 데이터를 그대로 소비
-def validate_graph(graph) -> None:           # 실행 전 최소 검증: Input 1개·Output 1개 존재, 빈 그래프 거부. 위반 시 ValueError(명확한 메시지)
+def validate_graph(graph) -> None:           # 실행 전 최소 검증: Input 1개·Output 1개 존재, 빈 그래프 거부, Agent label 고유(fan-in 덮어쓰기 방지). 위반 시 ValueError(명확한 메시지)
 def topo_sort(nodes, edges) -> list[node]:   # Kahn 알고리즘. 사이클이면 ValueError
 
 # executor.py — 단일 seam
@@ -274,6 +301,7 @@ async def execute(graph: dict, inputs: dict, emit):
             outputs[node.id] = await run_node(node, deps, upstream, emit)
         except Exception as e:                           # 중간 노드 실패
             e.partial_outputs = outputs                  # 지금까지 성공한 노드 출력 보존(부분 결과)
+            e.failed_node = node.id                       # 어디서 멈췄는지(아래 '실패 마감'이 읽음)
             await emit(error_frame(node.id, e))          # 그 노드에 error 표시 후
             raise                                        # 파이프라인 중단(핸들러가 부분결과+error 저장)
     return outputs[find_output_node(graph).id]           # final_result(정상 종료)
@@ -285,28 +313,31 @@ MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로
 
 **상태 매핑** (MVP는 굵은 3개만, 토큰/툴은 SSE 단계):
 
-| 시점 / Pydantic AI 이벤트 | UI 상태 |
-|---|---|
-| 노드 시작 | **`node_status: running`** (=thinking) |
-| 노드 종료 | **`node_status: done`** (+ 최종 출력) |
-| 예외 | **`error`** |
-| (SSE) `PartDeltaEvent` + `TextPartDelta.content_delta` | `token` (=타이핑) |
-| (SSE) `FunctionToolCallEvent` | `tool` (=calling-tool) |
+| 시점 / Pydantic AI 이벤트                              | UI 상태                                |
+| ------------------------------------------------------ | -------------------------------------- |
+| 노드 시작                                              | **`node_status: running`** (=thinking) |
+| 노드 종료                                              | **`node_status: done`** (+ 최종 출력)  |
+| 예외                                                   | **`error`**                            |
+| (SSE) `PartDeltaEvent` + `TextPartDelta.content_delta` | `token` (=타이핑)                      |
+| (SSE) `FunctionToolCallEvent`                          | `tool` (=calling-tool)                 |
 
 **실행 배관 (폴링 ↔ executor)** — MVP는 SSE보다 훨씬 단순(큐·sentinel 없음):
-- `/api/runs/start` 핸들러가 Run 1행을 만들고 executor를 **백그라운드 task로 시작**(`asyncio.create_task`), 곧바로 `{run_id}`를 반환한다.
+
+- `/api/runs/start` 핸들러가 Run 1행을 만들고 executor를 **백그라운드 task로 시작**(`asyncio.create_task`), 곧바로 `{run_id}`를 반환한다. (주의: task 핸들을 모듈 레벨 `set`에 보관해 GC로 회수되지 않게 하고, `add_done_callback`으로 완료 시 제거 — 안 그러면 실행이 도중에 사라질 수 있다.)
   executor의 `emit`은 **LogEvent 1행 기록**(짧은 DB 세션).
 - 프론트는 `/api/runs/{id}`를 **~1초마다 폴링**해 노드별 최신 상태/출력을 받아 `updateNodeData`로 그 노드만 갱신한다. `status`가 `done`/`error`면 폴링 종료.
-- **DB 세션은 "쓸 때마다 짧게"**: emit·폴링 모두 잠깐 열고 닫는다(SQLModel 동기 세션 장시간 점유 시 SQLite 락 위험). 동기 DB 작업이 길면 `run_in_threadpool`로 감싼다. 한 run 안에서도 **백그라운드 task(쓰기)와 폴링(읽기)이 같은 `dev.db`에 동시 접근**하므로, 시작 시 **WAL 모드**(`PRAGMA journal_mode=WAL`)를 켜 읽기·쓰기가 서로 막지 않게 한다 → `database is locked` 예방(db.py에서 1회).
+- **DB 세션은 "쓸 때마다 짧게"**: emit·폴링 모두 잠깐 열고 닫는다(SQLModel 동기 세션 장시간 점유 시 SQLite 락 위험). 동기 DB 작업이 길면 `run_in_threadpool`로 감싼다. 한 run 안에서도 **백그라운드 task(쓰기)와 폴링(읽기)이 같은 `dev.db`에 동시 접근**하므로, 시작 시 **WAL 모드**(`PRAGMA journal_mode=WAL`)를 켜 읽기·쓰기가 서로 막지 않게 한다 → `database is locked` 예방(db.py에서 1회). 단 **WAL도 쓰기는 한 번에 하나**라(읽기↔쓰기만 풀어줌) 동시 run이 생기면 쓰기는 직렬화된다 → `PRAGMA busy_timeout`도 함께 켜 짧은 경합은 자동 재시도. (동시성이 더 커지면 §13처럼 Postgres로.)
 - **실패 마감**: executor가 예외로 끝나면 백그라운드가 `Run.status="error"` / `Run.error=str(e)` / `finished_at`,
   그리고 **부분 결과**(`e.partial_outputs` → `Run.final_result={"partial": ..., "failed_node": ...}`)를 저장. 정상 종료면 `status="done"` / `final_result` 저장.
 - **(나중에) SSE 타이핑 효과**: 토큰을 한 글자씩 흘리고 싶어지면 `emit`만 `asyncio.Queue`+`StreamingResponse`로 바꾼다 — executor 본체·LogEvent·UI 계약은 그대로.
-  큐·sentinel·끊김 처리 등 자세한 배관은 [./streaming-plumbing.md](./streaming-plumbing.md).
+  큐·sentinel·끊김 처리 등 자세한 배관은 SSE 단계에서 별도 설계한다(현재 문서엔 미포함).
 
 **agent_factory 핵심 규칙**:
+
 - 모델 문자열 **핀 고정**: bare `openai:` 금지(deprecated, v2에서 동작 변경) → `openai-chat:` / `openai-responses:` 사용. Anthropic은 `anthropic:claude-...`.
 - 동적 출력: 우 패널의 JSON 스키마로 `StructuredDict(json_schema, name, description)` 빌드 — Pydantic AI가 **검증하지 않음** → **같은 스키마로 `@agent.output_validator`를 만들어 `jsonschema.validate()`로 검증**(실패 시 `ModelRetry(str(error))`로 재시도). 결과는 방어적으로 읽기.
 - **데이터는 deps 한 통로로**: 질문지/답변+**상류 출력**을 `NodeDeps`에 담아 하나의 `@agent.system_prompt(ctx)`로 주입(프롬프트 문자열에 박지 않음). 역할(task)=우 패널 systemPrompt, 데이터(context)=deps로 분리 → 아래 코드. 타입드 와이어링(출력↔입력 스키마 강제 일치)은 의도적으로 로드맵(§11)으로 미룬다 — MVP는 텍스트 주입으로 충분.
+- **질문별 범위 좁히기(questionId)**: 노드 설정의 `questionId`를 build_agent에서 캡처해 `inject_context`가 그 질문만 주입(없으면 전체). deps는 갈래마다 새로 안 만들고 **주입 시점에 필터** → 갈래 파이프(§4)에서 "질문k 에이전트가 질문k만 보기"가 노드 설정 한 줄로 해결.
 - 확장 지점: 새 역할은 **노드 타입 추가가 아니라 기존 Agent 노드의 프롬프트·출력 스키마 설정**으로 끝난다. 진짜 새 노드 타입(예: Tool 노드)만 `agent_factory` 분기를 늘린다.
 
 ```python
@@ -317,13 +348,18 @@ class NodeDeps:
     answers: dict[str, str]     # {questionId: answer}
     upstream: dict[str, dict]   # {nodeLabel: 그 노드의 출력 dict} — 직속 상류
 
+question_id = node.data.get("questionId")           # build_agent가 노드 설정에서 캡처(없으면 None=전체)
+
 @agent.system_prompt                                # 데이터(동적): 자동 주입
 def inject_context(ctx: RunContext[NodeDeps]) -> str:
     d = ctx.deps
+    questions = d.questionnaire
+    if question_id:                                 # questionId 있으면 그 질문 하나만
+        questions = [q for q in questions if q["id"] == question_id]
     lines = ["[질문지와 답변]"]
-    for q in d.questionnaire:
+    for q in questions:
         lines.append(f"- {q['question']}\n  답변: {d.answers.get(q['id'], '(미응답)')}")
-    if d.upstream:                                  # 앞 노드가 있으면
+    if d.upstream:                                  # 앞 노드가 있으면(fan-in이면 여러 개)
         lines.append("\n[이전 단계 결과]")
         for label, out in d.upstream.items():
             lines.append(f"- {label}: {json.dumps(out, ensure_ascii=False)}")
@@ -338,7 +374,12 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 **이벤트 1개 = LogEvent 행** (같은 모양 → 폴링·재생·향후 SSE가 같은 렌더러를 공유):
 
 ```json
-{ "event": "node_status|tool|done|error", "node": "<id>", "seq": 12, "...": "data" }
+{
+  "event": "node_status|tool|done|error",
+  "node": "<id>",
+  "seq": 12,
+  "...": "data"
+}
 ```
 
 - **서버(MVP/폴링)**: `/runs/{id}`는 노드별 최신 상태/출력을 JSON으로 반환. `json.dumps(..., ensure_ascii=False)`로 한글(재질문) 가독성 유지.
@@ -347,6 +388,7 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 - **끊김 처리**: 폴링은 지속 연결이 없어 끊김 문제가 거의 없다(다음 폴링에 자동 복구). SSE 단계의 `sse-starlette` keep-alive/끊김 감지는 Phase 4.
 
 **프론트 함정 체크리스트** (조사 기반, 입문자 필독):
+
 - 패키지는 `@xyflow/react` (구 `reactflow` 아님). `import '@xyflow/react/dist/style.css'` 필수(없으면 노드가 안 보임).
 - `nodeTypes`는 **모듈 스코프 상수**(컴포넌트 안에서 만들면 무한 리렌더).
 - `useReactFlow`/`useNodes` 등 훅 쓰는 컴포넌트는 전부 `<ReactFlowProvider>` 안에.
@@ -390,8 +432,8 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 **A. 백엔드 수직 슬라이스 (UI 없음 — 여기서 가치 검증 끝)**
 
 1. **백엔드 뼈대**: FastAPI + SQLModel 3테이블 + SQLite `dev.db` 시작 시 자동 생성(+`PRAGMA journal_mode=WAL`). `.env` 로드.
-2. **agent_factory 단위 확인**: 손으로 쓴 `node.data` dict 1개 → `build_agent` → `run_sync`로 **재질문 dict가 나오는지** 확인(`{missing_info, followup_questions}`, output_validator 통과). ← *가장 먼저 오는 가치 검증* (API 키 없이 `TestModel`로도 가능, §12)
-3. **Executor v1**: 위상정렬 → 범용 Agent가 UI 출력 스키마(StructuredDict + **output_validator(jsonschema)**)로 **1회 실행**(`agent.run()`) → deps로 질문지/답변+상류 출력 주입(§4·§7) → 시작·종료에 노드 상태(running/done)를 LogEvent로 기록. 하드코딩한 graph(`Input→Agent→Output`) dict로 **end-to-end 실행**을 테스트/CLI로 확인.
+2. **agent_factory 단위 확인**: 손으로 쓴 `node.data` dict 1개 → `build_agent` → `run_sync`로 **재질문 dict가 나오는지** 확인(`{missing_info, followup_questions}`, output*validator 통과). ← *가장 먼저 오는 가치 검증\_ (API 키 없이 `TestModel`로도 가능, §12)
+3. **Executor v1**: 위상정렬 → 범용 Agent가 UI 출력 스키마(StructuredDict + **output_validator(jsonschema)**)로 **1회 실행**(`agent.run()`) → deps로 질문지/답변+상류 출력 주입(§4·§7) → 시작·종료에 노드 상태(running/done)와 **종료 시 요약 지표(토큰·비용·소요시간·재시도, §5)**를 LogEvent로 기록(run 합계는 Run에 적재). 하드코딩한 graph(`Input→Agent→Output`) dict로 **end-to-end 실행**을 테스트/CLI로 확인.
 4. **API + 폴링**: `/api/runs/start`가 백그라운드 실행 시작 + `run_id` 반환 → `/api/runs/{id}`를 `curl`로 폴링해 노드 running→done과 `final_result` 저장 확인. → **여기까지가 수직 슬라이스: UI 없이 재질문이 DB에 저장되고 폴링으로 읽힌다.**
 
 **B. 그 위에 에디터 얹기 (백엔드는 이미 검증됨)**
@@ -403,11 +445,11 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 
 ### 이후 로드맵
 
-- **다음 우선 — 실시간 타이핑(SSE)**: 폴링을 **SSE 토큰 스트리밍**으로 업그레이드해 ChatGPT식 타이핑 효과 추가. MVP 계약 그대로, `emit`만 큐+`StreamingResponse`로 교체. 자세한 배관 [./streaming-plumbing.md](./streaming-plumbing.md).
+- **다음 우선 — 실시간 타이핑(SSE)**: 폴링을 **SSE 토큰 스트리밍**으로 업그레이드해 ChatGPT식 타이핑 효과 추가. MVP 계약 그대로, `emit`만 큐+`StreamingResponse`로 교체. 자세한 배관(큐·sentinel)은 그 단계에서 설계한다.
 - **Phase 1** — shadcn 사이드바 + Pipes data-table(목록/생성/수정/검색/필터/페이지네이션). 다중 Agent(질문항목별) 체이닝, Output이 전체 재질문 집계.
-- **Phase 2** — Logs 페이지(폴링 라이브 + `seq` 재생, 동일 렌더러).
+- **Phase 2** — Logs 페이지(폴링 라이브 + `seq` 재생, 동일 렌더러). **run별 비용·소요시간·재시도(§5 요약 지표)를 표로 노출** → 로그·비용 관리를 자체 사이트에서 완결.
 - **Phase 3** — 시뮬레이션 플레이그라운드(저장 없이 현재 그래프 실행). (선택) 자주 쓰는 프롬프트·스키마를 우 패널 "예시 채우기" 버튼으로 제공. **비개발자(법무팀) 친화 — 출력 스키마를 날 JSON 대신 폼(form)으로 입력하는 빌더**: 필드명·타입·필수여부를 클릭으로 추가하면 내부에서 JSON 스키마로 변환(검증·재시도 로직은 그대로). "법무팀이 직접 설계·수정"이 핵심 목표(§1·§11)이므로, 실제 비개발자 온보딩 시점에 우선순위를 끌어올린다.
-- **Phase 4** — 견고성: `sse-starlette`(끊김 감지/keep-alive), error 상태 노출, 노드 retries, **노드별 타임아웃·토큰 상한(폭주/비용 방지)**, 연결 검증(self-loop 금지·에이전트당 incoming 1개) `isValidConnection`.
+- **Phase 4** — 견고성: `sse-starlette`(끊김 감지/keep-alive), error 상태 노출, 노드 retries, **노드별 타임아웃·토큰 상한(폭주/비용 방지)**, 연결 검증(self-loop 금지) `isValidConnection`. ⚠️ **incoming 1개 강제 금지** — 통합/집계 에이전트는 fan-in(여러 incoming)이 정상이므로 이 제약을 두면 안 된다(§4 갈래 파이프).
 - **Phase 5** — Tool(함수) 노드(`Tool.from_schema`) + `agent.iter()`로 툴 호출 가시화. (필요 시) **사람이 답하는 진짜 인터랙티브 재질문 루프** = pause/resume 도입.
 - **Phase 6** — (정말 필요할 때만) 진짜 병렬 fan-out/fan-in 또는 durable resume → `execute()` 내부만 pydantic-graph로 교체. UI·SSE·로그 계약 불변. 검증 결과로 **자동 재생성하는 루프(되돌아가는 엣지)**가 필요해지면 같은 자리에서 반복 인터프리터로 교체.
 
@@ -425,9 +467,21 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
   다만 비개발자가 **날 JSON을 직접 편집**하는 건 어렵다(중괄호 하나만 틀려도 막힘) → MVP는 JSON 유지(개발자가 먼저 검증), 실제 비개발자 사용 단계에서 **폼(form) 기반 스키마 빌더**(Phase 3)로 대체.
 - **입력 타입**: 노드의 "입력"은 deps + 상류 출력이다. Pydantic AI `deps_type`은 **정적 타입체크용**(런타임 검증 아님). 노드 간
   출력↔입력 스키마 일치를 강제 검증하는 "타입드 와이어링"은 로드맵(필요 시 `isValidConnection` + 스키마 호환 체크).
-- **그래프 사전 검증(MVP)**: 실행 직전 `validate_graph`로 **Input 1개·Output 1개·빈 그래프 아님**만 확인(§7). self-loop·incoming 1개 같은 정교한 연결 검증은 Phase 4.
+- **그래프 사전 검증(MVP)**: 실행 직전 `validate_graph`로 **Input 1개·Output 1개·빈 그래프 아님·Agent label 고유**를 확인(§7). self-loop 금지 같은 정교한 연결 검증은 Phase 4. **fan-out/fan-in(갈래·합치기)은 정상 DAG라 그대로 허용** — incoming 개수를 1개로 제한하지 않는다.
+- **갈래 파이프 실행 비용(순차)**: MVP는 노드를 하나씩 순차 실행한다. 질문 N개로 갈래를 펼치면 LLM 호출이 `약 2N+1`번 줄줄이 이어져 **느려질 수 있다**(폴링으로 진행상황은 보임). 동시 실행(병렬)은 Phase 6. → **MVP 데모는 N을 1~2개로 작게** 시작해 "고장난 듯 느림"을 피한다.
 - **비용·폭주 방지**: LLM 호출의 **타임아웃·최대 토큰 상한**은 MVP엔 없고 Phase 4로 미룸. 내부 도구라 즉각 위험은 낮지만, 긴 체인은 비용이 누적될 수 있음.
 - **프로덕션 재사용**: 저장된 파이프라인을 서비스가 고객 답변마다 자동 실행하는 운영 경로(큐 + 크론 워커, 버전 스냅샷)는 **§13**에 별도 정의. 같은 `execute()` seam을 재사용하므로 MVP를 다시 안 짜도 됨.
+
+### MVP 운영 전제 (코딩 시작 전 반드시 갖출 것)
+
+설계는 견고하나, 아래는 "그림대로 end-to-end 실행"의 전제다(미루면 첫 실행부터 막힌다).
+
+- **CORS (차단 요소)**: 프론트(:5173)와 백엔드(:8000)는 **다른 출처**라, FastAPI에 `CORSMiddleware`로 프론트 출처를 허용하지 않으면 axios 폴링·CRUD가 전부 막힌다 → `main.py`에서 1회 설정(새 의존성 없음).
+- **실행 취소·타임아웃 (비용 안전핀)**: 폭주·정지한 run을 멈출 수단을 MVP에 둔다 — (a) `agent.run`에 per-request 타임아웃(SDK 기본 600초보다 짧게), (b) `POST /api/runs/{id}/cancel`로 백그라운드 task를 `task.cancel()`. 토큰 상한 등 정교한 가드는 Phase 4지만, 이 둘은 한 줄짜리라 MVP에 포함한다.
+- **고아(orphan) task 정리**: 탭을 닫아도 백그라운드 run은 끝까지 돈다(종단 DAG라 비용은 유한). 서버 시작 시 오래된 `running` Run을 `error`로 마감하는 간단한 리퍼(reaper)나 위 cancel로 충분.
+- **마이그레이션**: `create_all()`은 **기존 테이블에 컬럼을 추가하지 못한다**(없는 테이블만 생성). §5 스키마가 바뀌거나 §13 컬럼을 더할 땐 **Alembic** 마이그레이션이 필요 — "DB 전환 쉬움"(이 절)의 숨은 전제.
+- **관측성(observability)**: **1차 수단은 자체 LogsPage**다 — 노드별 상태·출력에 더해 토큰·비용·소요시간·재시도(요약 지표 §5)를 **내 사이트에서** 본다(외부 서비스 0). 더 깊은 트레이스(중첩 span·HTTP 레벨)가 필요할 때만 **선택적으로** Pydantic AI의 Logfire/OTel을 개발 단계에 켠다(표준 OTel이라 self-host도 가능). 실제 PII가 흐르면 `include_content=False` 또는 self-host.
+- **(MVP 범위 밖) 법률 PII 거버넌스**: 답변은 민감정보지만 **MVP에서는 다루지 않는다**(평문 저장·로깅·제3자 LLM 전송 그대로 둔다). 보존·마스킹·암호화·DPA는 운영 전환(§13) 단계에서 별도 검토 — 의식적 제외이지 누락이 아니다.
 
 ---
 
@@ -442,6 +496,7 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 
 > API 키 없이 먼저 검증하려면 `agent_factory`에 테스트용 더미 모델(`pydantic_ai.models.test.TestModel`)을 끼워
 > 폴링/위상정렬/저장 경로부터 검증하는 것을 권장.
+> 단 `TestModel`은 **정상 더미만 반환**하므로 output_validator 실패→`ModelRetry` 재시도 경로(이 시스템의 안전망)는 못 돌린다 → 그 경로는 일부러 잘못된 출력을 내는 `FunctionModel`로 따로 검증한다.
 
 ---
 
@@ -507,29 +562,29 @@ attempts: int = 0      # (다중 워커/재시도 시) claim·재시도 횟수
 
 ## 부록 B. 용어 설명 (입문자용)
 
-> 본문에 나오는 낯선 용어를 한 줄로 풀이. SSE↔DB 배관의 자세한 비유·코드는 [./streaming-plumbing.md](./streaming-plumbing.md) 참고.
+> 본문에 나오는 낯선 용어를 한 줄로 풀이. SSE↔DB 배관은 SSE 단계에서 별도 설계한다(현재 미포함).
 
-| 용어 | 한 줄 설명 |
-|---|---|
-| **DAG**(방향성 비순환 그래프) | 화살표가 한 방향이고 되돌아오는 고리가 없는 그래프. 우리 파이프라인의 모양. |
-| **위상정렬 / Kahn** | 화살표 순서를 어기지 않게 노드를 일렬로 줄 세우는 것. Kahn은 그 대표 알고리즘. |
-| **seam(이음새)** | 나중에 통째로 갈아끼우려고 만든 "교체 지점". 여기선 `execute()` 함수. |
-| **deps / `deps_type`** | Agent에 넘기는 **의존성**(질문지·답변 등). `deps_type`은 그 타입을 정적으로 표시(런타임 검증 X). |
-| **StructuredDict** | JSON 스키마를 붙인 dict 출력 타입. 모델에 형태를 알려주지만 **스스로 검증은 안 함**. |
-| **output_validator** | Agent 출력이 올바른지 검사하는 함수(데코레이터). 우리는 여기서 `jsonschema`로 검사. |
-| **ModelRetry** | 검증 실패 시 "다시 해줘"라고 모델에 재시도를 요청하는 예외. |
-| **jsonschema** | JSON이 스키마에 맞는지 검사하는 표준 파이썬 패키지. |
-| **SSE**(Server-Sent Events) | 서버→브라우저 **한 방향** 실시간 푸시 기술. (MVP는 미사용 — 나중 타이핑 단계) |
-| **폴링(polling)** | 클라이언트가 일정 간격(예 1초)으로 "다 됐어요?"를 GET으로 물어보는 방식. SSE의 더 단순한 대안. **MVP의 실시간 방법.** |
-| **`asyncio.Queue`** | 비동기 환경의 줄(컨베이어 벨트). 한쪽이 넣고 한쪽이 꺼냄. |
-| **백그라운드 task** | 응답과 별개로 도는 비동기 작업(`asyncio.create_task`). |
-| **sentinel(종료 표식)** | 큐에 더 올 게 없음을 알리는 특별한 값(예: `None`). |
-| **`run_in_threadpool`** | 동기(블로킹) 함수를 비동기 흐름에서 안전하게 돌리는 래퍼(별도 스레드). |
-| **StreamingResponse** | 응답을 조금씩 흘려보내는 FastAPI 응답(SSE에 사용). |
-| **async / await** | 기다리는 동안 멈추지 않고 양보하는 비동기 함수 문법. |
-| **discriminated union** | `type` 필드로 종류를 구분하는 타입 묶음. 노드 `data` 타입 정의에 사용. |
-| **nodeTypes** | React Flow에 "이 type은 이 컴포넌트로 그려라"를 알려주는 표. **모듈 스코프 상수**여야 함. |
-| **updateNodeData** | 특정 노드의 `data`만 바꿔 **그 노드만** 다시 그리게 하는 React Flow 함수. |
-| **toObject** | 캔버스 전체를 `{nodes, edges, viewport}` JSON으로 추출. |
-| **screenToFlowPosition** | 화면(픽셀) 좌표를 캔버스 좌표로 변환. |
-| **semver 핀**(`^`, `<2`) | 버전 범위 지정. `^`는 메이저 안에서 최신, `<2`는 메이저 2 미만으로 상한. |
+| 용어                          | 한 줄 설명                                                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **DAG**(방향성 비순환 그래프) | 화살표가 한 방향이고 되돌아오는 고리가 없는 그래프. 우리 파이프라인의 모양.                                           |
+| **위상정렬 / Kahn**           | 화살표 순서를 어기지 않게 노드를 일렬로 줄 세우는 것. Kahn은 그 대표 알고리즘.                                        |
+| **seam(이음새)**              | 나중에 통째로 갈아끼우려고 만든 "교체 지점". 여기선 `execute()` 함수.                                                 |
+| **deps / `deps_type`**        | Agent에 넘기는 **의존성**(질문지·답변 등). `deps_type`은 그 타입을 정적으로 표시(런타임 검증 X).                      |
+| **StructuredDict**            | JSON 스키마를 붙인 dict 출력 타입. 모델에 형태를 알려주지만 **스스로 검증은 안 함**.                                  |
+| **output_validator**          | Agent 출력이 올바른지 검사하는 함수(데코레이터). 우리는 여기서 `jsonschema`로 검사.                                   |
+| **ModelRetry**                | 검증 실패 시 "다시 해줘"라고 모델에 재시도를 요청하는 예외.                                                           |
+| **jsonschema**                | JSON이 스키마에 맞는지 검사하는 표준 파이썬 패키지.                                                                   |
+| **SSE**(Server-Sent Events)   | 서버→브라우저 **한 방향** 실시간 푸시 기술. (MVP는 미사용 — 나중 타이핑 단계)                                         |
+| **폴링(polling)**             | 클라이언트가 일정 간격(예 1초)으로 "다 됐어요?"를 GET으로 물어보는 방식. SSE의 더 단순한 대안. **MVP의 실시간 방법.** |
+| **`asyncio.Queue`**           | 비동기 환경의 줄(컨베이어 벨트). 한쪽이 넣고 한쪽이 꺼냄.                                                             |
+| **백그라운드 task**           | 응답과 별개로 도는 비동기 작업(`asyncio.create_task`).                                                                |
+| **sentinel(종료 표식)**       | 큐에 더 올 게 없음을 알리는 특별한 값(예: `None`).                                                                    |
+| **`run_in_threadpool`**       | 동기(블로킹) 함수를 비동기 흐름에서 안전하게 돌리는 래퍼(별도 스레드).                                                |
+| **StreamingResponse**         | 응답을 조금씩 흘려보내는 FastAPI 응답(SSE에 사용).                                                                    |
+| **async / await**             | 기다리는 동안 멈추지 않고 양보하는 비동기 함수 문법.                                                                  |
+| **discriminated union**       | `type` 필드로 종류를 구분하는 타입 묶음. 노드 `data` 타입 정의에 사용.                                                |
+| **nodeTypes**                 | React Flow에 "이 type은 이 컴포넌트로 그려라"를 알려주는 표. **모듈 스코프 상수**여야 함.                             |
+| **updateNodeData**            | 특정 노드의 `data`만 바꿔 **그 노드만** 다시 그리게 하는 React Flow 함수.                                             |
+| **toObject**                  | 캔버스 전체를 `{nodes, edges, viewport}` JSON으로 추출.                                                               |
+| **screenToFlowPosition**      | 화면(픽셀) 좌표를 캔버스 좌표로 변환.                                                                                 |
+| **semver 핀**(`^`, `<2`)      | 버전 범위 지정. `^`는 메이저 안에서 최신, `<2`는 메이저 2 미만으로 상한.                                              |

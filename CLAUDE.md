@@ -6,7 +6,7 @@
 
 ## Design
 
-[./Design.md](./Design.md) 참조
+[./DESIGN.md](./DESIGN.md) 참조
 
 ## 참고 문서
 
