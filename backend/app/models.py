@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlmodel import SQLModel, Field, Column, JSON
+from sqlalchemy import Index
 
 
 # Run.status가 가질 수 있는 값. 문자열을 여기저기 직접 쓰면 오타("runing" 등)가
@@ -46,8 +47,12 @@ class Run(SQLModel, table=True):            # 1회 실행
 
 
 class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행
+    # 폴링/재생은 항상 "한 run의 이벤트를 seq 순으로" 읽는다 → (run_id, seq) 복합 인덱스로
+    # 증분 조회(seq > since)를 인덱스만으로 처리(run_id 단독 조회도 이 인덱스가 커버).
+    __table_args__ = (Index("ix_logevent_run_seq", "run_id", "seq"),)
+
     id: int | None = Field(default=None, primary_key=True)
-    run_id: int = Field(foreign_key="run.id", index=True)
+    run_id: int = Field(foreign_key="run.id")   # 단독 index 제거 — 위 복합 인덱스가 대신함
     seq: int                                # run 내 증가 순번(재생 정렬용)
     node_id: str
     event: str                              # node_status | tool | done | error

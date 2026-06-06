@@ -1,0 +1,189 @@
+"""A4 검증 — /api/runs/* (start → 폴링 → cancel / timeout)를 HTTP로 end-to-end 확인(§6·§11).
+
+API 키 없이 검증한다:
+- 정상: TestModel을 백그라운드 실행에 주입(app.runs._MODEL_OVERRIDE) → running→done, 재질문 저장.
+- 취소/타임아웃: 일부러 오래 자는 FunctionModel을 주입 → cancel / asyncio.timeout으로 중단.
+
+DB 격리: dev.db 대신 임시 파일 DB를 쓰되, engine을 import해 둔 모든 모듈
+(app.db·app.main·app.runlog·app.runs)에서 한꺼번에 갈아끼운다.
+(인메모리 sqlite는 백그라운드 task가 다른 스레드에서 새 연결을 열면 빈 DB가 보이므로 파일 DB 사용.)
+"""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
+from sqlmodel import Session, SQLModel
+
+from app.db import make_engine
+from app.models import Pipeline, STATUS_DONE, STATUS_ERROR, STATUS_RUNNING
+from app.run_cli import SAMPLE_GRAPH as GRAPH
+
+
+def _sleeping_model(seconds: float) -> FunctionModel:
+    """오래 자다가(취소/타임아웃 대상) 유효한 재질문 출력을 내는 FunctionModel."""
+
+    async def fn(messages, info: AgentInfo) -> ModelResponse:
+        import asyncio
+
+        await asyncio.sleep(seconds)
+        tool = info.output_tools[0].name
+        args = {"missing_info": "x", "followup_questions": ["q"]}
+        return ModelResponse(parts=[ToolCallPart(tool_name=tool, args=args)])
+
+    return FunctionModel(fn)
+
+
+def _poll(client, run_id, done, tries=200, delay=0.02):
+    """GET /api/runs/{id}를 done(body)가 True가 될 때까지 폴링하고 마지막 body를 반환."""
+    body = None
+    for _ in range(tries):
+        body = client.get(f"/api/runs/{run_id}").json()
+        if done(body):
+            return body
+        time.sleep(delay)
+    return body
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    """임시 DB로 engine을 갈아끼운 TestClient + 미리 저장된 Pipeline id를 함께 준다."""
+    # 운영과 같은 팩토리로 만들어 busy_timeout·foreign_keys PRAGMA까지 동일하게 적용.
+    # (check_same_thread=False도 포함 — 백그라운드 task가 다른 스레드에서 접근하므로 필요.)
+    engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    SQLModel.metadata.create_all(engine)
+    for module in ("app.db", "app.main", "app.runlog", "app.runs"):
+        monkeypatch.setattr(f"{module}.engine", engine)
+
+    with Session(engine) as s:                      # 실행할 파이프라인 1행(Input→Agent→Output)
+        pipe = Pipeline(name="t", graph=GRAPH)
+        s.add(pipe)
+        s.commit()
+        s.refresh(pipe)
+        pipeline_id = pipe.id
+
+    from app.main import app
+
+    with TestClient(app) as c:                      # context 진입이 lifespan(init_db·reaper) 실행
+        yield c, pipeline_id
+
+
+def test_start_poll_done(client, monkeypatch):
+    """정상: start → run_id → 폴링하면 running→done, final_result에 재질문 dict가 저장된다."""
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
+
+    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}})
+    assert r.status_code == 200
+    run_id = r.json()["run_id"]
+
+    body = _poll(c, run_id, lambda b: b["status"] in (STATUS_DONE, STATUS_ERROR))
+    assert body["status"] == STATUS_DONE
+    # 노드별 최신 상태가 폴링에 보인다(Agent 노드 done).
+    assert body["nodes"]["ag"]["status"] == STATUS_DONE
+    # Output 집계 = {"재질문생성": {재질문 dict}} 가 final_result에 저장됨.
+    assert {"missing_info", "followup_questions"} <= body["final_result"]["재질문생성"].keys()
+    assert body["total_tokens"] > 0
+
+
+def test_incremental_polling(client, monkeypatch):
+    """증분 폴링: since 이후 새 이벤트(노드)만 반환, 새 게 없으면 cursor 유지·빈 nodes."""
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
+
+    run_id = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}}
+    ).json()["run_id"]
+
+    # since 없이 끝까지 폴링 → 전체 노드 + cursor.
+    full = _poll(c, run_id, lambda b: b["status"] == STATUS_DONE)
+    assert set(full["nodes"]) == {"in", "ag", "out"}
+    cursor = full["cursor"]
+
+    # since=cursor → 새 이벤트 없음(빈 nodes), cursor 그대로, run 레벨은 계속 온다.
+    delta = c.get(f"/api/runs/{run_id}?since={cursor}").json()
+    assert delta["nodes"] == {}
+    assert delta["cursor"] == cursor
+    assert delta["status"] == STATUS_DONE
+
+    # since=cursor-1 → 마지막 이벤트 1건만 = 마지막 노드(out)만 반환(증분 동작 확인).
+    last = c.get(f"/api/runs/{run_id}?since={cursor - 1}").json()
+    assert set(last["nodes"]) == {"out"}
+    assert last["nodes"]["out"]["status"] == STATUS_DONE
+
+
+def test_cancel(client, monkeypatch):
+    """취소: 실행 중 cancel → run이 멈추고 status=error로 마감된다."""
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", _sleeping_model(5))
+
+    run_id = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}}
+    ).json()["run_id"]
+
+    # Agent 노드가 실행(sleep)에 들어갈 때까지 기다렸다가 취소.
+    _poll(c, run_id, lambda b: b["nodes"].get("ag", {}).get("status") == STATUS_RUNNING)
+    assert c.post(f"/api/runs/{run_id}/cancel").json() == {"cancelled": True}
+
+    body = _poll(c, run_id, lambda b: b["status"] == STATUS_ERROR)
+    assert body["status"] == STATUS_ERROR
+    assert body["error"] == "실행이 취소되었습니다."
+    assert body["nodes"]["ag"]["status"] == STATUS_ERROR  # 취소된 노드도 error(running 잔류 X)
+
+
+def test_timeout(client, monkeypatch):
+    """타임아웃: 제한 시간보다 오래 걸리는 호출 → status=error로 중단된다."""
+    c, pipeline_id = client
+    monkeypatch.setattr("app.runs.RUN_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr("app.runs._MODEL_OVERRIDE", _sleeping_model(5))
+
+    run_id = c.post(
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "answers": {"q1": "작년쯤"}}
+    ).json()["run_id"]
+
+    body = _poll(c, run_id, lambda b: b["status"] == STATUS_ERROR)
+    assert body["status"] == STATUS_ERROR
+    assert "제한 시간" in body["error"]                   # 친절한 타임아웃 메시지
+    assert body["final_result"]["failed_node"] == "ag"   # 어디서 멈췄는지 부분결과 보존
+
+
+def test_404(client):
+    """없는 pipeline으로 start, 없는 run으로 폴링하면 404."""
+    c, _ = client
+    assert c.post("/api/runs/start", json={"pipeline_id": 999999, "answers": {}}).status_code == 404
+    assert c.get("/api/runs/999999").status_code == 404
+
+
+def test_env_timeout_fallbacks(monkeypatch):
+    """RUN_TIMEOUT_SECONDS 파싱: 정상값은 그대로, 빈값/0/음수/문자는 기본 120으로 폴백."""
+    from app.runs import _env_timeout
+
+    for raw, expected in {"30": 30.0, "0": 120.0, "-5": 120.0, "abc": 120.0, "": 120.0}.items():
+        monkeypatch.setenv("RUN_TIMEOUT_SECONDS", raw)
+        assert _env_timeout() == expected
+    monkeypatch.delenv("RUN_TIMEOUT_SECONDS", raising=False)
+    assert _env_timeout() == 120.0  # 미설정 → 기본
+
+
+def test_get_run_tolerates_legacy_event_without_status(client):
+    """구버전 error 이벤트(status 없는 {'message':...}) 행도 500 없이 error로 읽힌다(#1)."""
+    import app.runs
+    from sqlmodel import Session
+
+    from app.models import EVENT_ERROR, LogEvent, Run
+
+    c, pipeline_id = client
+    with Session(app.runs.engine) as s:                 # 픽스처가 패치한 테스트 엔진
+        run = Run(pipeline_id=pipeline_id, inputs={})
+        s.add(run)
+        s.commit()
+        s.refresh(run)
+        s.add(LogEvent(run_id=run.id, seq=0, node_id="ag", event=EVENT_ERROR, data={"message": "boom"}))
+        s.commit()
+        run_id = run.id
+
+    body = c.get(f"/api/runs/{run_id}").json()
+    assert body["nodes"]["ag"]["status"] == STATUS_ERROR  # event로 status 보정 → 500 안 남

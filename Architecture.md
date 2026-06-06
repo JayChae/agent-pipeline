@@ -105,11 +105,12 @@ React + @xyflow/react 캔버스                  /api/pipelines    (CRUD)
 agent-system/
 ├─ backend/
 │  ├─ app/
-│  │  ├─ main.py            # FastAPI 앱 + 라우트(얇게 유지)
+│  │  ├─ main.py            # FastAPI 앱 + CORS + 고아 리퍼 + 라우터 등록(runs.py)
 │  │  ├─ models.py          # SQLModel: Pipeline / Run / LogEvent
 │  │  ├─ db.py              # 엔진 + 세션 + 시작 시 create_all + PRAGMA journal_mode=WAL
 │  │  ├─ schemas.py         # 요청/응답 Pydantic 모델
-│  │  ├─ executor.py        # execute(graph, inputs, emit) seam + 노드 루프(run_node 분기)
+│  │  ├─ runs.py            # /api/runs/* 라우터 + 백그라운드 실행·증분 폴링·취소·타임아웃 (A4)
+│  │  ├─ executor.py        # execute(graph, inputs, emit, timeout) seam + 노드 루프(run_node 분기)
 │  │  ├─ graph.py           # validate_graph + 위상정렬(Kahn) + 사이클 검출 + upstream 수집 + build_deps
 │  │  ├─ agent_factory.py   # node.data -> pydantic_ai.Agent (범용 빌드 + JSON 스키마→validator)
 │  │  ├─ metrics.py         # Agent 결과 -> 요약지표(토큰·비용·재시도) 추출. 순수함수, DB 무관
@@ -252,8 +253,11 @@ class Run(SQLModel, table=True):            # 1회 실행
     finished_at: datetime | None = None
 
 class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노드 상태 등)
+    # (run_id, seq) 복합 인덱스 — 폴링/재생은 늘 "한 run의 이벤트를 seq순"으로 읽으므로
+    # 증분 조회(seq > since)를 인덱스만으로 처리(run_id 단독 조회도 커버). A4 확정.
+    __table_args__ = (Index("ix_logevent_run_seq", "run_id", "seq"),)
     id: int | None = Field(default=None, primary_key=True)
-    run_id: int = Field(foreign_key="run.id", index=True)
+    run_id: int = Field(foreign_key="run.id")     # 단독 index 제거 — 위 복합 인덱스가 대신
     seq: int                                      # run 내 증가 순번 (재생 정렬용)
     node_id: str
     event: str                                    # node_status | tool | done | error  (token은 SSE 단계)
@@ -268,7 +272,7 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 > **외래키 — `PRAGMA foreign_keys=ON` 필수** (A1 구현 시 확인): SQLite는 FK가 **기본 OFF**라, `foreign_key=` 선언만으로는 강제되지 않는다(없는 `pipeline_id`로도 Run이 들어감). 연결마다 `PRAGMA foreign_keys=ON`을 켜야 실제로 강제된다(§7, db.py의 connect 리스너).
 
 > **로그 입자**: MVP(폴링)는 노드별 **상태(running/done)·최종 출력**과 **요약 지표**를 LogEvent로 남긴다 → 노드당 몇 행(행 폭증 없음).
-> `done` 이벤트의 `data`에 `{ status, output, tokens, cost, duration_ms, attempts }`를 함께 기록한다(토큰은 Pydantic AI **`result.usage`**(v1.106에서 메서드 아닌 **속성**, A3 확정)의 `total_tokens`에서, 비용은 `genai_prices.calc_price`로, attempts는 메시지 기록의 `RetryPromptPart` 개수 +1). run 합계는 Run.`total_tokens`·`total_cost`로 적재 → 이력 목록에서 run별 비용을 한눈에. (`done` data에 `status:"done"`을 함께 실어 폴링이 모든 노드에서 `data.status`로 상태를 균일하게 읽게 함, A3 확정.)
+> `done` 이벤트의 `data`에 `{ status, output, tokens, cost, duration_ms, attempts }`를 함께 기록한다(토큰은 Pydantic AI **`result.usage`**(v1.106에서 메서드 아닌 **속성**, A3 확정)의 `total_tokens`에서, 비용은 `genai_prices.calc_price`로, attempts는 메시지 기록의 `RetryPromptPart` 개수 +1). run 합계는 Run.`total_tokens`·`total_cost`로 적재 → 이력 목록에서 run별 비용을 한눈에. (`done` data에 `status:"done"`을 함께 실어 폴링이 모든 노드에서 `data.status`로 상태를 균일하게 읽게 함, A3 확정. **error 이벤트의 data에도 `status:"error"`+`message`를 실어** 같은 균일 규칙을 따른다 → 폴링이 분기 없이 읽고, 취소·실패·타임아웃 노드가 모두 `error`로 표시됨. data에 status가 없는 구버전 행은 폴링이 event 종류로 보정. A4 확정.)
 > 폴링·재생 모두 이 행을 읽어 같은 화면(**자체 LogsPage**)을 그린다 → **모든 로그·비용 관리가 이 사이트 안에서** 끝난다(외부 서비스 불필요). (토큰 *델타* 저장은 SSE 타이핑 단계에서만, 그때도 노드 종료 시 최종 텍스트 1행만.)
 
 ---
@@ -283,7 +287,8 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 | PUT    | `/api/pipelines/{id}` | 저장 (이름/그래프)                                                                                                                                                                             |
 | DELETE | `/api/pipelines/{id}` | 삭제                                                                                                                                                                                           |
 | POST   | `/api/runs/start`     | **`{run_id}` 즉시 반환**. 바디 `{ pipeline_id, answers }`. Run 생성 → executor를 **백그라운드 task로 시작**(노드 상태를 LogEvent에 기록). 플레이그라운드도 동일 엔드포인트(임시 graph+answers) |
-| GET    | `/api/runs/{id}`      | **폴링**: run 상태 + 노드별 최신 상태/출력 (프론트가 ~1초마다 호출)                                                                                                                            |
+| GET    | `/api/runs/{id}`      | **폴링**: run 상태 + 노드별 최신 상태/출력 (프론트가 ~1초마다 호출). **증분(A4)**: `?since=<seq>`면 이후 바뀐 노드만 + `cursor`(다음 호출 `since`로 echo), 생략 시 전체(하위호환)                                                                                                                            |
+| POST   | `/api/runs/{id}/cancel` | 실행 중 백그라운드 task를 `task.cancel()` (비용 안전핀 §11). 멱등 — 이미 끝났거나 모르는 id면 `{cancelled: false}`. (A4) |
 | GET    | `/api/runs`           | 실행 이력 (Logs)                                                                                                                                                                               |
 | GET    | `/api/runs/{id}/logs` | 과거 run 재생 (seq 정렬, 라이브와 동일 모양)                                                                                                                                                   |
 
@@ -299,7 +304,7 @@ def topo_sort(nodes, edges) -> list[node]:   # Kahn 알고리즘. 사이클이�
 # executor.py — 단일 seam. emit 시그니처는 emit(node_id, event, data)(LogEvent 1행).
 # model_override는 테스트/CLI에서 TestModel 주입용(executor가 agent를 내부 생성해
 # 인스턴스 .override가 불가 → agent.run(model=...) 경로, 기본 None=노드 자기 모델). A3 확정.
-async def execute(graph: dict, inputs: dict, emit, model_override=None):
+async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout=None):  # timeout: 노드 wall-clock 상한(§11, A4)
     validate_graph(graph)                                # Input/Output 각 1개 확인 (없으면 명확한 ValueError)
     order = topo_sort(graph["nodes"], graph["edges"])
     deps = build_deps(find_input_node(graph), inputs)   # 질문지 + 답변
@@ -311,7 +316,7 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None):
         except Exception as e:                           # 중간 노드 실패
             e.partial_outputs = outputs                  # 지금까지 성공한 노드 출력 보존(부분 결과)
             e.failed_node = node["id"]                    # 어디서 멈췄는지(아래 '실패 마감'이 읽음)
-            await emit(node["id"], "error", {"message": str(e)})   # 그 노드에 error 표시 후
+            await emit(node["id"], "error", {"status": "error", "message": str(e)})  # error 표시(status 동봉→폴링 통일, A4)
             raise                                        # 파이프라인 중단(핸들러가 부분결과+error 저장)
     return outputs[find_output_node(graph)["id"]]        # final_result(정상 종료)
 ```
@@ -333,12 +338,11 @@ MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로
 
 **실행 배관 (폴링 ↔ executor)** — MVP는 SSE보다 훨씬 단순(큐·sentinel 없음):
 
-- `/api/runs/start` 핸들러가 Run 1행을 만들고 executor를 **백그라운드 task로 시작**(`asyncio.create_task`), 곧바로 `{run_id}`를 반환한다. (주의: task 핸들을 모듈 레벨 `set`에 보관해 GC로 회수되지 않게 하고, `add_done_callback`으로 완료 시 제거 — 안 그러면 실행이 도중에 사라질 수 있다.)
+- `/api/runs/start` 핸들러가 Run 1행을 만들고 executor를 **백그라운드 task로 시작**(`asyncio.create_task`), 곧바로 `{run_id}`를 반환한다. (주의: task 핸들을 모듈 레벨 **`dict[run_id, Task]`**에 보관 — GC로 회수되지 않게 하면서 `cancel`이 run_id로 그 task를 찾게 한다(`set`이면 못 찾음). `add_done_callback`으로 완료 시 제거 + 예외 회수. A4 확정.)
   executor의 `emit`은 **LogEvent 1행 기록**(짧은 DB 세션).
-- 프론트는 `/api/runs/{id}`를 **~1초마다 폴링**해 노드별 최신 상태/출력을 받아 `updateNodeData`로 그 노드만 갱신한다. `status`가 `done`/`error`면 폴링 종료.
+- 프론트는 `/api/runs/{id}`를 **~1초마다 폴링**해 노드별 최신 상태/출력을 받아 `updateNodeData`로 그 노드만 갱신한다. `status`가 `done`/`error`면 폴링 종료. **증분 폴링(A4 확정)**: 응답의 `cursor`(=받은 이벤트 중 최대 `seq`)를 다음 호출에 `?since=cursor`로 넘기면 **그 이후 바뀐 노드만** 돌아온다 → 노드가 많아도 매 폴링이 run 전체 이벤트를 다시 읽지 않는다. `since` 생략 시 전체 상태(첫 폴링·`curl`·하위호환).
 - **DB 세션은 "쓸 때마다 짧게"**: emit·폴링 모두 잠깐 열고 닫는다(SQLModel 동기 세션 장시간 점유 시 SQLite 락 위험). 동기 DB 작업이 길면 `run_in_threadpool`로 감싼다. 한 run 안에서도 **백그라운드 task(쓰기)와 폴링(읽기)이 같은 `dev.db`에 동시 접근**하므로, 시작 시 **WAL 모드**(`PRAGMA journal_mode=WAL`)를 켜 읽기·쓰기가 서로 막지 않게 한다 → `database is locked` 예방(db.py에서 1회). 단 **WAL도 쓰기는 한 번에 하나**라(읽기↔쓰기만 풀어줌) 동시 run이 생기면 쓰기는 직렬화된다 → `PRAGMA busy_timeout`도 함께 켜 짧은 경합은 자동 재시도. (동시성이 더 커지면 §13처럼 Postgres로.) **PRAGMA 적용 위치(A1 구현)**: WAL은 DB 파일에 박히는 영속 설정이라 `init_db`에서 **1회**, `busy_timeout`·`foreign_keys`는 **연결마다 리셋**되므로 `@event.listens_for(engine, "connect")` 리스너에서 새 연결마다 건다(§5 FK 강제도 이 리스너의 `PRAGMA foreign_keys=ON` 덕분).
-- **실패 마감**: executor가 예외로 끝나면 백그라운드가 `Run.status="error"` / `Run.error=str(e)` / `finished_at`,
-  그리고 **부분 결과**(`e.partial_outputs` → `Run.final_result={"partial": ..., "failed_node": ...}`)를 저장. 정상 종료면 `status="done"` / `final_result` 저장.
+- **실패 마감(A4 확정)**: 마감(`status`/`error`/`final_result`/`finished_at`)은 분기에서 "무엇으로 마감할지"만 정하고 **맨 끝 한 곳에서 `asyncio.shield`로 1번만** 쓴다 — 취소가 마감 도중 끼어들어도 Run이 `running`에 영구히 남지 않게. 예외면 `status="error"`+`error`+**부분 결과**(`e.partial_outputs` → `final_result={"partial": ..., "failed_node": ...}`), 정상이면 `status="done"`+`final_result`. **취소(`task.cancel()`)도** 같은 식으로 마감하고, executor가 그 노드에 error 이벤트를 (shield로) 남겨 폴링에서 `running`으로 안 남게 한다.
 - **(나중에) SSE 타이핑 효과**: 토큰을 한 글자씩 흘리고 싶어지면 `emit`만 `asyncio.Queue`+`StreamingResponse`로 바꾼다 — executor 본체·LogEvent·UI 계약은 그대로.
   큐·sentinel·끊김 처리 등 자세한 배관은 SSE 단계에서 별도 설계한다(현재 문서엔 미포함).
 
@@ -497,7 +501,7 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 설계는 견고하나, 아래는 "그림대로 end-to-end 실행"의 전제다(미루면 첫 실행부터 막힌다).
 
 - **CORS (차단 요소)**: 프론트(:5173)와 백엔드(:8000)는 **다른 출처**라, FastAPI에 `CORSMiddleware`로 프론트 출처를 허용하지 않으면 axios 폴링·CRUD가 전부 막힌다 → `main.py`에서 1회 설정(새 의존성 없음). 허용 출처는 기본 `http://localhost:5173`이며, 배포·팀원 환경이 다르면 `.env`의 `FRONTEND_ORIGIN`으로 덮어쓴다(A1 구현). *주의: `load_dotenv()`는 `add_middleware`보다 먼저(모듈 최상단) 호출해야 .env 값이 반영된다.*
-- **실행 취소·타임아웃 (비용 안전핀)**: 폭주·정지한 run을 멈출 수단을 MVP에 둔다 — (a) `agent.run`에 per-request 타임아웃(SDK 기본 600초보다 짧게), (b) `POST /api/runs/{id}/cancel`로 백그라운드 task를 `task.cancel()`. 토큰 상한 등 정교한 가드는 Phase 4지만, 이 둘은 한 줄짜리라 MVP에 포함한다.
+- **실행 취소·타임아웃 (비용 안전핀)**: 폭주·정지한 run을 멈출 수단을 MVP에 둔다 — (a) **타임아웃(A4 확정)**: Agent 호출 1회를 `async with asyncio.timeout(N)`으로 감싸 **노드 전체(재시도·검증·HTTP 호출 포함)의 wall-clock 상한**을 건다. 초과 시 취소가 전파돼 진행 중 HTTP 요청까지 끊고 `TimeoutError`로 그 노드를 error 마감. (pydantic-ai 네이티브 per-request `model_settings.timeout`은 asyncio 취소가 이미 HTTP를 끊으므로 **중복이라 쓰지 않는다**.) 값은 `.env`의 `RUN_TIMEOUT_SECONDS`(기본 120, SDK 기본 600초보다 짧게)로 덮어쓰며, `'0'`·음수·숫자 아님은 기본값으로 안전 폴백. (b) `POST /api/runs/{id}/cancel`로 백그라운드 task를 `task.cancel()`. 토큰 상한 등 정교한 가드는 Phase 4지만, 이 둘은 MVP에 포함한다.
 - **고아(orphan) task 정리**: 탭을 닫아도 백그라운드 run은 끝까지 돈다(종단 DAG라 비용은 유한). 서버 시작 시 오래된 `running` Run을 `error`로 마감하는 간단한 리퍼(reaper)나 위 cancel로 충분.
 - **마이그레이션**: `create_all()`은 **기존 테이블에 컬럼을 추가하지 못한다**(없는 테이블만 생성). §5 스키마가 바뀌거나 §13 컬럼을 더할 땐 **Alembic** 마이그레이션이 필요 — "DB 전환 쉬움"(이 절)의 숨은 전제.
 - **관측성(observability)**: **1차 수단은 자체 LogsPage**다 — 노드별 상태·출력에 더해 토큰·비용·소요시간·재시도(요약 지표 §5)를 **내 사이트에서** 본다(외부 서비스 0). 더 깊은 트레이스(중첩 span·HTTP 레벨)가 필요할 때만 **선택적으로** Pydantic AI의 Logfire/OTel을 개발 단계에 켠다(표준 OTel이라 self-host도 가능). 실제 PII가 흐르면 `include_content=False` 또는 self-host.

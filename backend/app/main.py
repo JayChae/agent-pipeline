@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 
 from app.db import engine, init_db
 from app.models import Run, STATUS_RUNNING, STATUS_ERROR, utc_now
+from app.runs import router as runs_router
 
 # .env를 import 시점에 로드합니다(아래 CORS·이후 API 키가 모듈 로드 직후 필요).
 load_dotenv()
@@ -51,6 +52,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# 실행 API(start/폴링/cancel) 등록.
+app.include_router(runs_router)
 
 
 # 서버가 살아있는지 확인하는 가장 단순한 라우트(검증용).

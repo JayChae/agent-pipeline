@@ -9,8 +9,9 @@ API 키 없이 TestModel을 `execute(..., model_override=...)`로 주입한다(e
 import asyncio
 
 from pydantic_ai.models.test import TestModel
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, SQLModel, select
 
+from app.db import make_engine
 from app.executor import execute
 from app.models import (
     EVENT_DONE,
@@ -52,7 +53,7 @@ def test_execute_end_to_end_in_memory_emit():
 def test_execute_writes_logevents_and_run_totals(tmp_path, monkeypatch):
     """임시 DB + make_emit: LogEvent에 running→done 행이 쌓이고 Run 합계가 적재된다."""
     # runlog가 쓰는 engine을 임시 파일 DB로 교체(dev.db 오염 방지).
-    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
     SQLModel.metadata.create_all(engine)
     monkeypatch.setattr("app.runlog.engine", engine)
 

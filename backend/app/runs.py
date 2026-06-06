@@ -1,0 +1,214 @@
+"""실행 API — executor를 FastAPI 백그라운드 task로 감싸고 폴링/취소/타임아웃을 붙인다(§6·§11).
+
+설계 근거: Architecture.md §7(실행 배관) — start가 Run을 만들고 executor를 백그라운드로 띄운 뒤
+{run_id}를 즉시 반환, 프론트는 GET으로 ~1초 폴링. executor는 DB를 모르므로 여기서 감싸기만 한다.
+
+핵심:
+- task 핸들을 모듈 레벨 dict[run_id, Task]에 보관 → GC로 사라지지 않게 + cancel이 run_id로 찾게.
+- 마감(성공/실패/취소)은 _run_in_background가 책임진다(executor는 예외만 올려보냄).
+"""
+
+import asyncio
+import os
+
+import anyio
+from fastapi import APIRouter, HTTPException
+from sqlmodel import Session, select
+
+from app.db import engine
+from app.executor import execute
+from app.models import (
+    EVENT_DONE,
+    EVENT_ERROR,
+    EVENT_NODE_STATUS,
+    LogEvent,
+    Pipeline,
+    Run,
+    STATUS_DONE,
+    STATUS_ERROR,
+    STATUS_RUNNING,
+    utc_now,
+)
+from app.runlog import make_emit
+from app.schemas import (
+    NodeState,
+    RunStartRequest,
+    RunStartResponse,
+    RunStatusResponse,
+)
+
+router = APIRouter(prefix="/api/runs", tags=["runs"])
+
+# 실행 중인 백그라운드 task들. run_id로 찾아 cancel하고, GC로 회수되지 않게 강한 참조를 유지한다.
+_tasks: dict[int, asyncio.Task] = {}
+
+def _env_timeout() -> float:
+    """RUN_TIMEOUT_SECONDS(.env)를 초로 읽는다. 비었거나 0 이하·숫자가 아니면 기본 120으로 폴백.
+
+    (`float(... or 120)`은 '0'·'abc'를 못 거른다 — '0'은 즉시 타임아웃, 'abc'는 import 시 크래시.)
+    """
+    raw = os.getenv("RUN_TIMEOUT_SECONDS")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 120.0
+    return value if value > 0 else 120.0
+
+
+# 비용 안전핀: Agent 1회 호출 제한 시간(초). SDK 기본(~600초)보다 짧게(§11). .env로 덮어쓰기 가능.
+RUN_TIMEOUT_SECONDS = _env_timeout()
+
+# 테스트 주입 seam(코드베이스 관행: app.runlog.engine처럼 monkeypatch). 운영에선 None=노드 자기 모델.
+_MODEL_OVERRIDE = None
+
+# 이벤트 종류만으로 정해지는 노드 status. data에 status가 없는 구버전·비정상 행을 만나도
+# 폴링이 500나지 않게 event로 보정하는 기본값(정상 행은 data의 status가 그대로 우선).
+_EVENT_STATUS = {
+    EVENT_DONE: STATUS_DONE,
+    EVENT_ERROR: STATUS_ERROR,
+    EVENT_NODE_STATUS: STATUS_RUNNING,
+}
+
+
+def _create_run(pipeline_id: int, inputs: dict):
+    """Pipeline을 찾아 Run 1행을 만들고 (run_id, graph)를 돌려준다. 없으면 None(→404)."""
+    with Session(engine) as s:                          # 짧은 세션
+        pipeline = s.get(Pipeline, pipeline_id)
+        if pipeline is None:
+            return None
+        run = Run(pipeline_id=pipeline_id, inputs=inputs)
+        s.add(run)
+        s.commit()
+        s.refresh(run)
+        return run.id, pipeline.graph
+
+
+def _partial(e: Exception) -> dict:
+    """실패한 예외에서 executor가 붙여둔 부분 결과를 꺼낸다(어디까지 됐고 어디서 멈췄는지)."""
+    return {
+        "partial": getattr(e, "partial_outputs", {}),
+        "failed_node": getattr(e, "failed_node", None),
+    }
+
+
+async def _finish(run_id: int, status: str, *, error: str | None = None, final_result: dict | None = None):
+    """Run을 종료 상태로 마감(짧은 동기 세션 → 스레드로 오프로드, runlog _write와 동일 패턴)."""
+
+    def _write() -> None:
+        with Session(engine) as s:
+            run = s.get(Run, run_id)
+            if run is None:                             # 삭제됐어도 크래시 대신 무시
+                return
+            run.status = status
+            run.error = error
+            if final_result is not None:
+                run.final_result = final_result
+            run.finished_at = utc_now()
+            s.add(run)
+            s.commit()
+
+    await anyio.to_thread.run_sync(_write)
+
+
+async def _run_in_background(run_id: int, graph: dict, inputs: dict) -> None:
+    """executor를 끝까지 돌리고 결과/실패/취소에 맞춰 Run을 마감한다(이 함수가 마감 담당).
+
+    각 분기는 '무엇으로 마감할지'(status·error·final_result)만 정하고, 실제 쓰기는 맨 끝
+    한 곳에서 shield로 한 번만 한다 — 분기마다 _finish를 부르던 중복/누락 위험을 없앤다.
+    """
+    emit = make_emit(run_id)
+    cancelled = False
+    try:
+        result = await execute(
+            graph, inputs, emit,
+            model_override=_MODEL_OVERRIDE,
+            timeout=RUN_TIMEOUT_SECONDS,
+        )
+    except asyncio.CancelledError as e:
+        cancelled = True
+        status, error, final_result = STATUS_ERROR, "실행이 취소되었습니다.", _partial(e)
+    except TimeoutError as e:
+        # asyncio.timeout 초과(현재 TimeoutError의 유일한 출처). 나중에 Tool 노드가 생겨
+        # 다른 곳에서도 TimeoutError가 날 수 있게 되면 여기서 출처 구분이 필요해진다(재검토).
+        msg = f"실행이 제한 시간({RUN_TIMEOUT_SECONDS}초)을 초과했습니다."
+        status, error, final_result = STATUS_ERROR, msg, _partial(e)
+    except Exception as e:
+        status, error, final_result = STATUS_ERROR, str(e), _partial(e)
+    else:
+        status, error, final_result = STATUS_DONE, None, result
+
+    # 어떤 경로든 마감 쓰기는 여기 한 곳. shield로 취소가 마감 도중 끼어들어도 Run이 'running'에 안 남게.
+    await asyncio.shield(_finish(run_id, status, error=error, final_result=final_result))
+    if cancelled:
+        raise asyncio.CancelledError   # task를 'cancelled' 상태로 끝낸다(예외 회수 경고 방지)
+
+
+@router.post("/start", response_model=RunStartResponse)
+async def start_run(req: RunStartRequest) -> RunStartResponse:
+    """Run 생성 + executor를 백그라운드로 시작 + {run_id} 즉시 반환."""
+    inputs = {"answers": req.answers}                   # executor가 받는 형식(run_cli SAMPLE_INPUTS와 동일)
+    created = await anyio.to_thread.run_sync(_create_run, req.pipeline_id, inputs)
+    if created is None:
+        raise HTTPException(status_code=404, detail="pipeline을 찾을 수 없습니다.")
+    run_id, graph = created
+
+    def _cleanup(task: asyncio.Task) -> None:
+        _tasks.pop(run_id, None)
+        # 예외를 회수해 'Task exception was never retrieved' 경고를 막는다(_finish 자체가
+        # 실패한 드문 경우 — 그 run은 서버 재시작 시 리퍼가 error로 마감한다).
+        if not task.cancelled():
+            task.exception()
+
+    task = asyncio.create_task(_run_in_background(run_id, graph, inputs))
+    _tasks[run_id] = task
+    task.add_done_callback(_cleanup)
+    return RunStartResponse(run_id=run_id)
+
+
+@router.get("/{run_id}", response_model=RunStatusResponse)
+def get_run(run_id: int, since: int = -1) -> RunStatusResponse:
+    """폴링: run 전체 상태 + (since 이후) 바뀐 노드. (sync def → FastAPI가 threadpool에서 실행)
+
+    since: 직전에 받은 cursor. 그보다 큰(새로 생긴) seq 이벤트만 노드로 돌려준다(증분 폴링).
+        기본 -1이면 모든 이벤트 = 전체 상태(첫 폴링·curl·하위호환). 매 폴링마다 run의
+        이벤트를 처음부터 다시 읽지 않아, 노드가 많아져도 폴링 비용이 커지지 않는다.
+    """
+    with Session(engine) as s:                          # 짧은 세션
+        run = s.get(Run, run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="run을 찾을 수 없습니다.")
+        logs = s.exec(
+            select(LogEvent)
+            .where(LogEvent.run_id == run_id, LogEvent.seq > since)
+            .order_by(LogEvent.seq)
+        ).all()
+
+    # seq 오름차순이라 같은 node_id는 뒤 이벤트가 앞을 덮어써 '최신 상태'만 남는다.
+    # data의 status를 그대로 쓰되, 없으면 event로 보정(구버전·비정상 행도 500 대신 정상 처리).
+    nodes: dict[str, NodeState] = {
+        lg.node_id: NodeState(**{"status": _EVENT_STATUS.get(lg.event, STATUS_RUNNING), **lg.data})
+        for lg in logs
+    }
+    # 클라는 받은 cursor를 다음 since로 그대로 넘긴다(그 계약 하에선 since는 항상 실제 seq라
+    # 안전). 새 이벤트가 없으면 cursor를 유지한다.
+    cursor = logs[-1].seq if logs else since
+
+    return RunStatusResponse(
+        run_id=run.id,
+        status=run.status,
+        final_result=run.final_result,
+        error=run.error,
+        total_tokens=run.total_tokens,
+        total_cost=run.total_cost,
+        nodes=nodes,
+        cursor=cursor,
+    )
+
+
+@router.post("/{run_id}/cancel")
+async def cancel_run(run_id: int) -> dict:
+    """실행 중인 백그라운드 task를 취소. 멱등 — 끝났거나 모르는 id면 cancelled=False."""
+    task = _tasks.get(run_id)
+    if task is None or task.done():                     # 모르는 id이거나 이미 끝난 run
+        return {"cancelled": False}
+    return {"cancelled": task.cancel()}                 # cancel()은 취소 요청이 걸리면 True

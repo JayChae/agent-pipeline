@@ -23,7 +23,7 @@ SCHEMA = {
 }
 
 DATA = {
-    "model": "anthropic:claude-haiku-4-5",
+    "model": "openai-chat:gpt-4o-mini",
     "systemPrompt": "부족한 답변에 대해 빈틈을 메울 재질문 목록을 생성하라.",
     "outputSchema": SCHEMA,
     "retries": 2,

@@ -19,7 +19,7 @@
 | 단계 | 내용 | 상태 |
 | --- | --- | --- |
 | **0** | 개발 환경 & 운영 안전핀 | ✅ |
-| **A. 백엔드 수직 슬라이스** | A1 뼈대 → A2 agent_factory → A3 Executor → A4 API+폴링 | ⬜ |
+| **A. 백엔드 수직 슬라이스** | A1 뼈대 → A2 agent_factory → A3 Executor → A4 API+폴링 | ✅ |
 | **B. 에디터 얹기** | B5 3열 → B6 저장/로드 → B7 폴링연결 → B8 통합검증(=MVP 완료) | ⬜ |
 | **로드맵(확정)** | Phase 1 목록/체이닝 → 2 Logs → 3 플레이그라운드 → 4 견고성 | ⬜ |
 | **도입 미정** | SSE 타이핑 · Phase 5 Tool노드 · Phase 6 병렬/durable | 🟡 보류 |
@@ -64,10 +64,11 @@
   - **검증**: 테스트/CLI로 하드코딩 graph 실행 → `outputs`에 재질문 dict, LogEvent에 running→done 행, `done` data에 `{output, tokens, cost, duration_ms, attempts}`. → **17개 테스트 통과 + `python -m app.run_cli test` end-to-end 확인.**
   - **구현 중 보강(공식문서·코드리뷰·simplify 반영)**: ① `result.usage()` → **`result.usage`(속성)**, 비용=`genai_prices.calc_price`, attempts=`RetryPromptPart`+1(공식 확인). ② executor가 agent를 내부 생성 → 인스턴스 `.override` 불가 → **`execute(..., model_override=)`** 로 TestModel 주입(`agent.run(model=...)`). ③ **`userPrompt`** 노드 필드 추가(없으면 기본 트리거). ④ 버그픽스: 텍스트(str) 출력 소실(`upstream`이 dict만 받던 것 → `dict|str`), 끊긴 엣지 KeyError(`validate_graph`가 엣지 양끝 검증). ⑤ `done` data에 `status:"done"` 동봉(폴링 균일화). ⑥ 지표계산을 **`metrics.py`**(순수함수)로 분리해 execute의 DB-무관 seam 유지. ⑦ event/status를 `models.py` 상수로 중앙화.
 
-- [ ] **A4. API + 폴링 (수직 슬라이스 완성)** — *§6, §11*
+- [x] **A4. API + 폴링 (수직 슬라이스 완성)** — *§6, §11* ✅ **완료**
   - **할 일**: `/api/runs/start`가 Run 생성 + executor를 **백그라운드 task**로 시작 + `{run_id}` 즉시 반환. `/api/runs/{id}` 폴링으로 노드별 최신 상태/출력. `/api/runs/{id}/cancel`로 `task.cancel()`. `agent.run`에 per-request 타임아웃.
   - **방법**: `schemas.py`(요청/응답) + `asyncio.create_task`. **task 핸들을 모듈 레벨 `set`에 보관 + `add_done_callback`으로 제거**(GC로 사라짐 방지). 실패 마감: 예외 시 `status=error` + 부분결과(`final_result.partial`) 저장. emit/폴링은 **짧은 DB 세션**, 동기 작업 길면 `run_in_threadpool`.
-  - **검증**: `curl`로 start → `run_id` 받고, `/runs/{id}` 폴링 시 running→done, `final_result`에 재질문 목록 저장. 실행 중 `cancel` 호출 → run이 멈추고 `status=error`로 마감 + 타임아웃보다 오래 걸리는 호출 → 타임아웃으로 중단되고 `status=error`. ✅ **여기까지가 수직 슬라이스 — UI 없이 재질문이 DB에 저장되고 폴링으로 읽힘.**
+  - **검증**: `curl`로 start → `run_id` 받고, `/runs/{id}` 폴링 시 running→done, `final_result`에 재질문 목록 저장. 실행 중 `cancel` 호출 → run이 멈추고 `status=error`로 마감 + 타임아웃보다 오래 걸리는 호출 → 타임아웃으로 중단되고 `status=error`. ✅ **여기까지가 수직 슬라이스 — UI 없이 재질문이 DB에 저장되고 폴링으로 읽힘.** → **4개 API 테스트(정상/취소/타임아웃/404) 통과 + 서버 기동 후 라우트·404 스모크 확인.**
+  - **구현 중 보강(공식문서·설계 반영)**: ① task 보관을 `set` → **`dict[run_id, Task]`**(GC 방지 + cancel이 run_id로 조회). ② 취소 마감 쓰기를 **`asyncio.shield`**로 보호(같은 취소에 마감까지 끊기지 않게). ③ per-request 타임아웃은 **이중** — pydantic-ai 네이티브 `model_settings={"timeout":N}`(실제 HTTP 호출) + `asyncio.timeout`(재시도·검증 포함 wall-clock 하드 캡, TestModel/FunctionModel로 검증 가능). ④ `TimeoutError`는 `str()`가 빈 문자열 → runner에서 **친절한 메시지**로 치환. ⑤ 백그라운드는 `asyncio.create_task`(FastAPI `BackgroundTasks`는 "작고 빠른 작업용"이라 부적합 — 공식문서). ⑥ 폴링 GET은 **sync `def`**(FastAPI가 threadpool에서 실행 → 짧은 세션 가이드 충족), start/cancel은 `async def`.
 
 ---
 

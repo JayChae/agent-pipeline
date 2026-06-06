@@ -9,25 +9,32 @@ from sqlalchemy import event
 DB_PATH = Path(__file__).resolve().parent.parent / "dev.db"
 DATABASE_URL = f"sqlite:///{DB_PATH}"
 
-# check_same_thread=False : FastAPI는 여러 스레드에서 DB를 쓰는데
-# SQLite가 기본으로 막는 그 빗장을 풉니다.
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False},
-)
+def make_engine(database_url: str):
+    """엔진 생성 + 연결마다 PRAGMA(busy_timeout·foreign_keys)를 거는 listener를 부착.
+
+    운영(dev.db)과 테스트(임시 DB)가 **같은 잠금/FK 설정**을 쓰도록 한곳에서 만듭니다.
+    (listener는 엔진 인스턴스에 묶이므로, 테스트가 새 엔진을 만들 땐 이 함수를 써야
+     busy_timeout/foreign_keys가 실제로 적용됩니다.)
+
+    - check_same_thread=False : FastAPI는 여러 스레드에서 DB를 쓰는데 SQLite 기본 빗장을 풉니다.
+    - busy_timeout·foreign_keys는 "연결마다" 다시 켜야 하는 PRAGMA라 listener로 처리.
+      (WAL은 DB 파일에 박히는 영속 설정이라 여기 말고 init_db에서 1회만.)
+    """
+    eng = create_engine(database_url, connect_args={"check_same_thread": False})
+
+    @event.listens_for(eng, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA busy_timeout=5000")  # 잠겨 있으면 5초까지 대기 후 에러
+            cursor.execute("PRAGMA foreign_keys=ON")    # FK 강제(SQLite는 기본 OFF)
+        finally:
+            cursor.close()                              # PRAGMA가 실패해도 커서는 닫음
+
+    return eng
 
 
-# busy_timeout·foreign_keys는 "연결마다" 다시 켜야 하는 PRAGMA라 listener로 처리.
-# (WAL은 DB 파일에 박히는 영속 설정이라 여기 말고 init_db에서 1회만 — 매 연결
-#  재발급은 낭비. busy_timeout/foreign_keys만 연결마다 필요.)
-@event.listens_for(engine, "connect")
-def _set_sqlite_pragma(dbapi_connection, connection_record):
-    cursor = dbapi_connection.cursor()
-    try:
-        cursor.execute("PRAGMA busy_timeout=5000")  # 잠겨 있으면 5초까지 대기 후 에러
-        cursor.execute("PRAGMA foreign_keys=ON")    # FK 강제(SQLite는 기본 OFF)
-    finally:
-        cursor.close()                              # PRAGMA가 실패해도 커서는 닫음
+engine = make_engine(DATABASE_URL)
 
 
 def init_db() -> None:

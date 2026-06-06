@@ -3,7 +3,7 @@
 하드코딩 그래프(Input → Agent(재질문 생성) → Output)를 end-to-end로 실행하고,
 노드 상태(running→done)와 최종 재질문 결과를 콘솔에 찍는다(§7·§12 검증).
 
-API 키(ANTHROPIC_API_KEY)가 있으면 실제 모델로, 없으면 TestModel로 폴백해 키 없이도 돈다.
+API 키(OPENAI_API_KEY)가 있으면 실제 모델로, 없으면 TestModel로 폴백해 키 없이도 돈다.
 이 파일은 DB를 쓰지 않는다 — emit이 콘솔 print라 executor의 seam 순수성을 그대로 보여준다.
 """
 
@@ -36,7 +36,7 @@ SAMPLE_GRAPH = {
             "type": "agent",
             "data": {
                 "label": "재질문생성",
-                "model": "anthropic:claude-haiku-4-5",
+                "model": "openai-chat:gpt-4o-mini",
                 "systemPrompt": "부족한 답변에 대해 빈틈을 메울 재질문 목록을 생성하라.",
                 "retries": 2,
                 "outputSchema": {
@@ -75,9 +75,9 @@ async def main() -> None:
     load_dotenv()
     # `python -m app.run_cli test` → 키와 무관하게 TestModel(더미)로 강제(키 없이 데모용).
     # 인자 없이 실행하면: 키가 있으면 실제 모델, 없으면 TestModel로 폴백.
-    use_real = "test" not in sys.argv and bool(os.getenv("ANTHROPIC_API_KEY"))
+    use_real = "test" not in sys.argv and bool(os.getenv("OPENAI_API_KEY"))
     model_override = None if use_real else TestModel()
-    print(f"--- 실행 시작 (모델: {'실제 anthropic' if use_real else 'TestModel(더미)'}) ---")
+    print(f"--- 실행 시작 (모델: {'실제 openai' if use_real else 'TestModel(더미)'}) ---")
 
     final_result = await execute(
         SAMPLE_GRAPH,

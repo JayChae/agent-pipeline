@@ -5,6 +5,7 @@ execute는 **DB를 모른다** — 상태 기록은 인자로 받은 `emit`만 �
 그래서 A4(FastAPI 백그라운드 task)·§13(워커)이 이 함수를 그대로 재사용한다.
 """
 
+import asyncio
 from dataclasses import replace
 from time import perf_counter
 
@@ -26,6 +27,7 @@ from app.models import (
     EVENT_ERROR,
     EVENT_NODE_STATUS,
     STATUS_DONE,
+    STATUS_ERROR,
     STATUS_RUNNING,
 )
 
@@ -34,7 +36,7 @@ from app.models import (
 DEFAULT_USER_PROMPT = "위 맥락(질문지·답변·이전 단계 결과)을 바탕으로 지시된 작업을 수행하세요."
 
 
-async def execute(graph: dict, inputs: dict, emit, model_override=None) -> dict:
+async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout: float | None = None) -> dict:
     """그래프를 끝까지 실행하고 Output 노드의 집계 결과(final_result)를 반환(§7).
 
     인자:
@@ -42,6 +44,8 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None) -> dict:
         inputs: {"answers": {questionId: answerText}} — 실행 시 답변(우 패널 샘플보다 우선)
         emit: async (node_id, event, data) — 상태/결과를 기록(보통 runlog.make_emit)
         model_override: 테스트/CLI에서 TestModel 등을 주입(기본 None=노드 자기 모델 사용)
+        timeout: Agent 1회 호출의 제한 시간(초). None이면 무제한(CLI·기존 테스트). A4가 비용
+            안전핀으로 주입 — 초과 시 TimeoutError가 나 아래 except로 들어가 그 노드를 error 처리.
     """
     validate_graph(graph)
     nodes_by_id = {n["id"]: n for n in graph["nodes"]}
@@ -52,18 +56,30 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None) -> dict:
     for node in order:
         upstream = gather_upstream_outputs(node, graph["edges"], outputs, nodes_by_id)
         try:
-            outputs[node["id"]] = await run_node(node, deps, upstream, emit, model_override)
+            outputs[node["id"]] = await run_node(node, deps, upstream, emit, model_override, timeout)
+        except asyncio.CancelledError as e:
+            # 취소(task.cancel)도 이 노드를 error로 남긴다 — 안 그러면 폴링에서 이 노드가
+            # 'running'으로 영구히 남는다. 부분 결과도 실패와 똑같이 보존한다.
+            # (사용자 문구는 transport-agnostic한 executor가 아니라 호출자(runs.py)가 소유.)
+            e.partial_outputs = outputs
+            e.failed_node = node["id"]
+            await asyncio.shield(emit(node["id"], EVENT_ERROR, {"status": STATUS_ERROR}))
+            raise
         except Exception as e:
             # 중간 노드 실패 → 지금까지의 출력을 보존하고(부분 결과) 어디서 멈췄는지 남긴다.
             e.partial_outputs = outputs
             e.failed_node = node["id"]
-            await emit(node["id"], EVENT_ERROR, {"message": str(e)})
+            # status를 함께 실어 done과 모양을 통일. 메시지가 비면(TimeoutError 등) 타입명으로 폴백.
+            # emit도 shield — 마감 직전 취소가 끼어도 이 노드의 error 행이 유실되지 않게.
+            await asyncio.shield(
+                emit(node["id"], EVENT_ERROR, {"status": STATUS_ERROR, "message": str(e) or type(e).__name__})
+            )
             raise  # 파이프라인 중단 — 호출자(A4)가 부분결과+error로 Run을 마감한다.
 
     return outputs[find_output_node(graph)["id"]]
 
 
-async def run_node(node: dict, deps, upstream: dict, emit, model_override=None):
+async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, timeout: float | None = None):
     """노드 1개를 종류별로 실행하고, 시작/종료 상태를 emit한다(§7).
 
     - Input: LLM 호출 없음. deps로 기여할 뿐이라 출력은 None(상류 수집에서 제외됨).
@@ -89,7 +105,11 @@ async def run_node(node: dict, deps, upstream: dict, emit, model_override=None):
         user_prompt = node["data"].get("userPrompt") or DEFAULT_USER_PROMPT
 
         t0 = perf_counter()
-        result = await agent.run(user_prompt, deps=node_deps, model=model_override)
+        # 비용 안전핀: 노드 전체(재시도·검증·HTTP 호출 포함)의 wall-clock 상한. 초과하면
+        # asyncio.timeout이 task를 취소해 진행 중인 HTTP 요청까지 끊고 TimeoutError를 던진다
+        # → execute의 except가 이 노드를 error로 마감. timeout=None이면 무제한(no-op: CLI·기존 테스트).
+        async with asyncio.timeout(timeout):
+            result = await agent.run(user_prompt, deps=node_deps, model=model_override)
         duration_ms = int((perf_counter() - t0) * 1000)
 
         metrics = compute_metrics(result, node["data"]["model"], duration_ms)
