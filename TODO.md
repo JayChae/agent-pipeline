@@ -47,10 +47,11 @@
 
 ## Phase A — 백엔드 수직 슬라이스 (UI 없이 가치 검증)
 
-- [ ] **A1. 백엔드 뼈대 + DB** — *§5, §11*
+- [x] **A1. 백엔드 뼈대 + DB** — *§5, §11* ✅ **완료**
   - **할 일**: FastAPI 앱 + SQLModel 3테이블(Pipeline/Run/LogEvent) + SQLite `dev.db` 시작 시 자동 생성 + WAL/busy_timeout + .env 로드 + CORS + 고아 리퍼.
   - **방법**: `models.py`(§5 그대로, JSON 컬럼 = `Field(sa_column=Column(JSON))`) / `db.py`(엔진 + `create_all` + `PRAGMA journal_mode=WAL`·`busy_timeout`) / `main.py`(앱 + `CORSMiddleware`로 `:5173` 허용 + startup에서 오래된 `running` Run을 `error`로 마감하는 리퍼).
-  - **검증**: 서버 기동 시 `dev.db`와 3테이블 생성(`/docs`에서 확인) + WAL 파일(`dev.db-wal`) 생김 + `PRAGMA busy_timeout` 조회값 ≠ 0 + 일부러 `running`으로 남긴 묵은 Run이 재기동 시 `error`로 마감됨(리퍼). (CORS는 B7 폴링이 차단 없이 동작으로 확인.)
+  - **검증**: 서버 기동 시 `dev.db`와 3테이블 생성(`/docs`에서 확인) + WAL 파일(`dev.db-wal`) 생김 + `PRAGMA busy_timeout` 조회값 ≠ 0 + 일부러 `running`으로 남긴 묵은 Run이 재기동 시 `error`로 마감됨(리퍼). (CORS는 B7 폴링이 차단 없이 동작으로 확인.) → **4기준 전부 통과.**
+  - **구현 중 보강(코드리뷰 반영)**: ① datetime은 **naive UTC**(`utc_now()`)로 통일 — SQLite가 tz 못 지켜 비교 시 `TypeError` 방지(§5). ② **`PRAGMA foreign_keys=ON`** 추가 — FK 선언이 실제 강제되게(§5·§7). ③ WAL은 `init_db` 1회, busy_timeout·FK는 connect 리스너로(연결마다). ④ 리퍼는 `anyio.to_thread`로 오프로드. ⑤ DB 경로 절대경로 고정. ⑥ CORS 출처 `.env`의 `FRONTEND_ORIGIN`으로 설정 가능(§11).
 
 - [ ] **A2. agent_factory 단위 확인** — *§4, §7, §12* ← **가장 먼저 오는 가치 검증**
   - **할 일**: 손으로 쓴 `node.data` dict 1개 → `build_agent` → `run_sync`로 재질문 dict(`{missing_info, followup_questions}`)가 나오고 output_validator를 통과하는지 확인.

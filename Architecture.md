@@ -225,26 +225,29 @@ agent-system/
 
 ```python
 # models.py
-from datetime import datetime, timezone   # timezone: deprecated된 utcnow 대신 사용
+from datetime import datetime, timezone
+
+def utc_now() -> datetime:                        # SQLite는 타임존을 저장 못 함(읽으면 naive로 돌아옴)
+    return datetime.now(timezone.utc).replace(tzinfo=None)   # → naive UTC로 통일(비교 시 TypeError 방지)
 
 class Pipeline(SQLModel, table=True):       # 저장된 워크플로우
     id: int | None = Field(default=None, primary_key=True)
     name: str
     description: str | None = None
     graph: dict = Field(sa_column=Column(JSON))   # toObject() = {nodes, edges, viewport}
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
 
 class Run(SQLModel, table=True):            # 1회 실행
     id: int | None = Field(default=None, primary_key=True)
     pipeline_id: int = Field(foreign_key="pipeline.id", index=True)
     status: str = "running"                       # running | done | error
-    inputs: dict = Field(default={}, sa_column=Column(JSON))   # 질문지 답변
+    inputs: dict = Field(default_factory=dict, sa_column=Column(JSON))   # 질문지 답변
     final_result: dict | None = Field(default=None, sa_column=Column(JSON))
     error: str | None = None
     total_tokens: int = 0                         # run 전체 토큰 합 (이력·비용 표시용)
     total_cost: float = 0.0                       # tokens × 모델 단가 합 (자체 비용 관리)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=utc_now)
     finished_at: datetime | None = None
 
 class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노드 상태 등)
@@ -254,11 +257,14 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
     node_id: str
     event: str                                    # node_status | tool | done | error  (token은 SSE 단계)
     data: dict = Field(sa_column=Column(JSON))
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=utc_now)
 ```
 
 > **주의**: JSON 컬럼은 **새 dict로 재할당** 후 commit해야 변경이 반영된다(제자리 수정 금지).
 > 그래프는 노드 종류마다 모양이 달라 반정형이므로 **관계형 테이블로 쪼개지 않고** JSON으로 통째 저장한다.
+
+> **시각(datetime) — naive UTC 통일** (A1 구현 시 확인): SQLite는 타임존을 저장하지 못해 tz-aware로 넣어도 **읽을 때 naive로 돌아온다** → 그대로 두면 나중에 aware now()와 비교/뺄셈 시 `TypeError: can't compare offset-naive and offset-aware`. 그래서 위 `utc_now()`로 **처음부터 naive UTC**로 통일한다(쓰기·읽기 모두 naive라 항상 비교 가능).
+> **외래키 — `PRAGMA foreign_keys=ON` 필수** (A1 구현 시 확인): SQLite는 FK가 **기본 OFF**라, `foreign_key=` 선언만으로는 강제되지 않는다(없는 `pipeline_id`로도 Run이 들어감). 연결마다 `PRAGMA foreign_keys=ON`을 켜야 실제로 강제된다(§7, db.py의 connect 리스너).
 
 > **로그 입자**: MVP(폴링)는 노드별 **상태(running/done)·최종 출력**과 **요약 지표**를 LogEvent로 남긴다 → 노드당 몇 행(행 폭증 없음).
 > `done` 이벤트의 `data`에 `{ output, tokens, cost, duration_ms, attempts }`를 함께 기록한다(토큰은 Pydantic AI `result.usage()`에서, attempts는 output_validator 재시도 횟수). run 합계는 Run.`total_tokens`·`total_cost`로 적재 → 이력 목록에서 run별 비용을 한눈에.
@@ -326,7 +332,7 @@ MVP는 `agent.run()`으로 **1회 실행**하고, 시작·종료에 `emit`으로
 - `/api/runs/start` 핸들러가 Run 1행을 만들고 executor를 **백그라운드 task로 시작**(`asyncio.create_task`), 곧바로 `{run_id}`를 반환한다. (주의: task 핸들을 모듈 레벨 `set`에 보관해 GC로 회수되지 않게 하고, `add_done_callback`으로 완료 시 제거 — 안 그러면 실행이 도중에 사라질 수 있다.)
   executor의 `emit`은 **LogEvent 1행 기록**(짧은 DB 세션).
 - 프론트는 `/api/runs/{id}`를 **~1초마다 폴링**해 노드별 최신 상태/출력을 받아 `updateNodeData`로 그 노드만 갱신한다. `status`가 `done`/`error`면 폴링 종료.
-- **DB 세션은 "쓸 때마다 짧게"**: emit·폴링 모두 잠깐 열고 닫는다(SQLModel 동기 세션 장시간 점유 시 SQLite 락 위험). 동기 DB 작업이 길면 `run_in_threadpool`로 감싼다. 한 run 안에서도 **백그라운드 task(쓰기)와 폴링(읽기)이 같은 `dev.db`에 동시 접근**하므로, 시작 시 **WAL 모드**(`PRAGMA journal_mode=WAL`)를 켜 읽기·쓰기가 서로 막지 않게 한다 → `database is locked` 예방(db.py에서 1회). 단 **WAL도 쓰기는 한 번에 하나**라(읽기↔쓰기만 풀어줌) 동시 run이 생기면 쓰기는 직렬화된다 → `PRAGMA busy_timeout`도 함께 켜 짧은 경합은 자동 재시도. (동시성이 더 커지면 §13처럼 Postgres로.)
+- **DB 세션은 "쓸 때마다 짧게"**: emit·폴링 모두 잠깐 열고 닫는다(SQLModel 동기 세션 장시간 점유 시 SQLite 락 위험). 동기 DB 작업이 길면 `run_in_threadpool`로 감싼다. 한 run 안에서도 **백그라운드 task(쓰기)와 폴링(읽기)이 같은 `dev.db`에 동시 접근**하므로, 시작 시 **WAL 모드**(`PRAGMA journal_mode=WAL`)를 켜 읽기·쓰기가 서로 막지 않게 한다 → `database is locked` 예방(db.py에서 1회). 단 **WAL도 쓰기는 한 번에 하나**라(읽기↔쓰기만 풀어줌) 동시 run이 생기면 쓰기는 직렬화된다 → `PRAGMA busy_timeout`도 함께 켜 짧은 경합은 자동 재시도. (동시성이 더 커지면 §13처럼 Postgres로.) **PRAGMA 적용 위치(A1 구현)**: WAL은 DB 파일에 박히는 영속 설정이라 `init_db`에서 **1회**, `busy_timeout`·`foreign_keys`는 **연결마다 리셋**되므로 `@event.listens_for(engine, "connect")` 리스너에서 새 연결마다 건다(§5 FK 강제도 이 리스너의 `PRAGMA foreign_keys=ON` 덕분).
 - **실패 마감**: executor가 예외로 끝나면 백그라운드가 `Run.status="error"` / `Run.error=str(e)` / `finished_at`,
   그리고 **부분 결과**(`e.partial_outputs` → `Run.final_result={"partial": ..., "failed_node": ...}`)를 저장. 정상 종료면 `status="done"` / `final_result` 저장.
 - **(나중에) SSE 타이핑 효과**: 토큰을 한 글자씩 흘리고 싶어지면 `emit`만 `asyncio.Queue`+`StreamingResponse`로 바꾼다 — executor 본체·LogEvent·UI 계약은 그대로.
@@ -476,7 +482,7 @@ def inject_context(ctx: RunContext[NodeDeps]) -> str:
 
 설계는 견고하나, 아래는 "그림대로 end-to-end 실행"의 전제다(미루면 첫 실행부터 막힌다).
 
-- **CORS (차단 요소)**: 프론트(:5173)와 백엔드(:8000)는 **다른 출처**라, FastAPI에 `CORSMiddleware`로 프론트 출처를 허용하지 않으면 axios 폴링·CRUD가 전부 막힌다 → `main.py`에서 1회 설정(새 의존성 없음).
+- **CORS (차단 요소)**: 프론트(:5173)와 백엔드(:8000)는 **다른 출처**라, FastAPI에 `CORSMiddleware`로 프론트 출처를 허용하지 않으면 axios 폴링·CRUD가 전부 막힌다 → `main.py`에서 1회 설정(새 의존성 없음). 허용 출처는 기본 `http://localhost:5173`이며, 배포·팀원 환경이 다르면 `.env`의 `FRONTEND_ORIGIN`으로 덮어쓴다(A1 구현). *주의: `load_dotenv()`는 `add_middleware`보다 먼저(모듈 최상단) 호출해야 .env 값이 반영된다.*
 - **실행 취소·타임아웃 (비용 안전핀)**: 폭주·정지한 run을 멈출 수단을 MVP에 둔다 — (a) `agent.run`에 per-request 타임아웃(SDK 기본 600초보다 짧게), (b) `POST /api/runs/{id}/cancel`로 백그라운드 task를 `task.cancel()`. 토큰 상한 등 정교한 가드는 Phase 4지만, 이 둘은 한 줄짜리라 MVP에 포함한다.
 - **고아(orphan) task 정리**: 탭을 닫아도 백그라운드 run은 끝까지 돈다(종단 DAG라 비용은 유한). 서버 시작 시 오래된 `running` Run을 `error`로 마감하는 간단한 리퍼(reaper)나 위 cancel로 충분.
 - **마이그레이션**: `create_all()`은 **기존 테이블에 컬럼을 추가하지 못한다**(없는 테이블만 생성). §5 스키마가 바뀌거나 §13 컬럼을 더할 땐 **Alembic** 마이그레이션이 필요 — "DB 전환 쉬움"(이 절)의 숨은 전제.

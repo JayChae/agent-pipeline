@@ -4,21 +4,20 @@
 
 [./Architecture.md](./Architecture.md) 참조
 
-## Design
+## Design Systems
 
 [./DESIGN.md](./DESIGN.md) 참조
 
 ## 참고 문서
 
-모든지 공식문서 확인 후 개발하기!
+무조건 공식문서 확인 후 개발하기!
 
-### Pydantic AI
-
-- [pydantic-ai](https://pydantic.dev/docs/ai/overview)
-
-### shadcn ui
-
-- [shadcn ui](https://ui.shadcn.com/docs/components/)
+- Pydantic AI: https://ai.pydantic.dev/ (Agent, `run_stream_events`, `StructuredDict`, `Tool.from_schema`, `output_validator`, deps)
+- React Flow v12: https://reactflow.dev/ (custom nodes, drag&drop, `updateNodeData`, `toObject`)
+- FastAPI SSE: `StreamingResponse(media_type="text/event-stream")`, `sse-starlette`
+- SQLModel: https://sqlmodel.tiangolo.com/ (JSON 컬럼 = `Field(sa_column=Column(JSON))`)
+- jsonschema: https://python-jsonschema.readthedocs.io/ (`validate(data, schema)` — 출력 검증, §4·§7)
+- shadcn ui: (https://ui.shadcn.com/docs/components/)
 
 # guidelines
 

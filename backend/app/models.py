@@ -1,0 +1,48 @@
+from datetime import datetime, timezone
+
+from sqlmodel import SQLModel, Field, Column, JSON
+
+
+# Run.status가 가질 수 있는 값. 문자열을 여기저기 직접 쓰면 오타("runing" 등)가
+# 조용히 안 맞으므로, 한곳에서 정의해 공유합니다.
+STATUS_RUNNING = "running"
+STATUS_DONE = "done"
+STATUS_ERROR = "error"
+
+
+def utc_now() -> datetime:
+    # SQLite는 타임존을 저장하지 못해(읽으면 naive로 돌아옴) tz가 섞이면 비교 시
+    # TypeError가 납니다 → 처음부터 tzinfo 없는 UTC(naive)로 통일합니다.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class Pipeline(SQLModel, table=True):       # 저장된 워크플로우
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    description: str | None = None
+    graph: dict = Field(sa_column=Column(JSON))   # {nodes, edges, viewport}
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class Run(SQLModel, table=True):            # 1회 실행
+    id: int | None = Field(default=None, primary_key=True)
+    pipeline_id: int = Field(foreign_key="pipeline.id", index=True)
+    status: str = STATUS_RUNNING            # running | done | error
+    inputs: dict = Field(default_factory=dict, sa_column=Column(JSON))
+    final_result: dict | None = Field(default=None, sa_column=Column(JSON))
+    error: str | None = None
+    total_tokens: int = 0
+    total_cost: float = 0.0
+    created_at: datetime = Field(default_factory=utc_now)
+    finished_at: datetime | None = None
+
+
+class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="run.id", index=True)
+    seq: int                                # run 내 증가 순번(재생 정렬용)
+    node_id: str
+    event: str                              # node_status | tool | done | error
+    data: dict = Field(sa_column=Column(JSON))
+    created_at: datetime = Field(default_factory=utc_now)
