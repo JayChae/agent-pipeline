@@ -178,7 +178,7 @@ async def start_run(req: RunStartRequest) -> RunStartResponse:
 
     조회·검증·생성은 _prepare_run이 한 세션에서 처리하고 404/422는 거기서 던진다.
     """
-    inputs = req.inputs                                 # executor가 받는 형식(run_cli SAMPLE_INPUTS와 동일)
+    inputs = req.inputs                                 # executor가 받는 형식(sample_graph SAMPLE_INPUTS와 동일)
     run_id, graph = await anyio.to_thread.run_sync(_prepare_run, req.pipeline_id, inputs)
 
     def _cleanup(task: asyncio.Task) -> None:

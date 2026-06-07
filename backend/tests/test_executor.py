@@ -21,8 +21,8 @@ from app.models import (
     Pipeline,
     Run,
 )
-from app.run_cli import SAMPLE_GRAPH as GRAPH  # 그래프 모양은 run_cli와 한 벌 공유(중복 제거)
-from app.run_cli import SAMPLE_INPUTS as INPUTS
+from app.sample_graph import SAMPLE_GRAPH as GRAPH  # 그래프 모양은 한곳(sample_graph)에서 공유(중복 제거)
+from app.sample_graph import SAMPLE_INPUTS as INPUTS
 
 
 def test_execute_end_to_end_in_memory_emit():

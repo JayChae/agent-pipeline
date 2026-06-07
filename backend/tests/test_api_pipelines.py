@@ -14,7 +14,7 @@ from sqlmodel import Session, SQLModel
 import app.pipelines
 from app.db import make_engine
 from app.models import Pipeline
-from app.run_cli import SAMPLE_GRAPH
+from app.sample_graph import SAMPLE_GRAPH
 
 
 @pytest.fixture

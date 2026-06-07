@@ -20,7 +20,7 @@ from sqlmodel import Session, SQLModel
 
 from app.db import make_engine
 from app.models import Pipeline, STATUS_DONE, STATUS_ERROR, STATUS_RUNNING
-from app.run_cli import SAMPLE_GRAPH as GRAPH
+from app.sample_graph import SAMPLE_GRAPH as GRAPH
 
 
 def _sleeping_model(seconds: float) -> FunctionModel:
