@@ -8,7 +8,6 @@ dependencies = [
     "pydantic-ai-slim[openai,anthropic]>=1.106,<2",
     "sqlmodel>=0.0.38,<0.1",
     "python-dotenv>=1.2,<2",
-    "jsonschema>=4.26,<5",
     # 아래 둘은 직접 import하지만 지금까진 pydantic-ai-slim·starlette에 묻어 따라오던 것들 →
     # "직접 쓰면 직접 선언" 원칙으로 명시(상위 라이브러리가 빼면 import 단계에서 깨지는 것 방지).
     "genai-prices>=0.0.56,<1",   # 비용 계산(metrics.py). 하한은 pydantic-ai-slim 요구치와 동일.

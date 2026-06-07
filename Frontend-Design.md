@@ -6,10 +6,12 @@
 
 | 항목      | 내용                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1~7단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종·팔레트 DnD/연결·속성 패널·저장/불러오기·실행+폴링+RunView)는 구현 완료**(§2·§4~§10-1; 정적 게이트 통과, 6·7단계 브라우저 E2E는 사용자 확인 권장). **7단계 핵심 MVP 도달** — 실행 서랍은 **"플레이그라운드"**(§9 구현 메모 참조). 다음은 **8단계(검증 가드+토스트)·10단계(로그 화면)**. 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
-| 작성일    | 2026-06-06                                                           |
-| 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 빈 Vite 스캐폴드 |
+| 문서 상태 | **프론트 설계 — 구현 중(v3 단순화 반영).** Architecture.md Phase 7에 해당. **1~7단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종·팔레트 DnD/연결·속성 패널·저장/불러오기·실행+폴링+RunView)는 구현 완료**(§2·§4~§10-1; 정적 게이트 통과, 6·7단계 브라우저 E2E는 사용자 확인 권장). **7단계 핵심 MVP 도달** — 실행 서랍은 **"플레이그라운드"**(§9 구현 메모 참조). 다음은 **8단계(검증 가드+토스트)·10단계(로그 화면)**. 선행 백엔드(`GET /api/runs`, §5-5)도 구현·테스트 완료(백엔드 전체 38개 통과) |
+| 작성일    | 2026-06-06 (v3 동기화: 2026-06-07)                                  |
+| 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트 에디터 MVP 구현됨 |
 | 핵심 원칙 | **shadcn 최대 활용 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** |
+
+> **⚠️ v3 단순화 반영(2026-06-07)**: 입력·출력을 **전부 자유 텍스트**로 통일하면서 이 문서의 `inputSchema`·`outputSchema`·`fieldId`·입력 타입·입력 폼 빌더 설명을 **현재 코드(v3)에 맞게 갱신**했다([Simplification-Proposal.md](./Simplification-Proposal.md)). 핵심: **입력 = Textarea 1개**(`{input: "..."}`), **AgentPanel = `label·model·systemPrompt·userPrompt` 4칸만**, **InputPanel/OutputPanel = 설명만**.
 
 > **이 문서의 사용법(분석 → 제안 → 수정)**: 각 큰 결정은 `결정 Dn`으로 표시하고 **선택지 + 장단점 + 추천**을 함께 적었다.
 > 읽고 추천이 마음에 안 드는 곳만 골라 말해주면 그 부분만 바꾼다. 코드는 합의 후 작성한다.
@@ -171,10 +173,10 @@ frontend/src/
 ├─ lib/
 │  ├─ api.ts                 # axios 인스턴스 + 타입된 API 함수(listPipelines, startRun, ...)
 │  ├─ types.ts               # 백엔드 계약을 옮긴 TS 타입(§5)
-│  ├─ constants.ts           # MODEL_OPTIONS, INPUT_TYPES, NODE_DEFAULTS
+│  ├─ constants.ts           # MODEL_OPTIONS · RUNTIME_INPUT_KEY · NODE_META · NODE_DEFAULTS · RUN_STATUS_META
 │  ├─ routeData.ts           # ✅2단계 — 라우트 loader/action 로직(router.tsx가 import)
 │  ├─ useRunPolling.ts       # 유일한 useEffect — 실행 폴링 훅(§9)
-│  └─ utils.ts               # cn() + formatUtc() + toMessage()  (coerceInputs는 §9에서 추가)
+│  └─ utils.ts               # cn() + formatUtc() + toMessage() + newId()
 │
 ├─ components/
 │  ├─ Placeholder.tsx        # ✅2단계 — 에디터/로그/상세 라우트의 임시 자리표시자(3·10단계에 교체)
@@ -194,8 +196,9 @@ frontend/src/
    ├─ Palette.tsx            # 좌: 드래그 가능한 노드 목록(§7-1)
    ├─ Canvas.tsx             # 중: <ReactFlow> + onDrop/onConnect(§7-2)
    ├─ Toolbar.tsx            # 상단: 저장/실행(플레이그라운드)/뒤로(§7-5)
-   ├─ Playground.tsx         # ✅7단계 — 실행 서랍("플레이그라운드"): 입력폼 + 실행/취소 + <RunView/>(§9). (설계 초안의 RunDrawer)
-   ├─ nodeTypes.ts           # ⚠ 모듈 스코프 상수(§13) — { input, agent, output }
+   ├─ Playground.tsx         # ✅7단계 — 실행 서랍("플레이그라운드"): 입력 Textarea 1개 + 실행/취소 + <RunView/>(§9)
+   ├─ validateGraph.ts       # 실행 전 점검(백엔드 validate_graph 미러 — §11)
+   ├─ nodeTypes.ts           # ⚠ 모듈 스코프 상수(§13) — { input, agent, output } + is* 타입가드
    ├─ nodes/                 # 캔버스에 그려지는 커스텀 노드(§7-3)
    │  ├─ InputNode.tsx
    │  ├─ AgentNode.tsx
@@ -203,9 +206,10 @@ frontend/src/
    │  └─ NodeShell.tsx       # 공통 껍데기(제목+상태뱃지+핸들) — 3노드가 재사용
    └─ panels/                # 우 속성 패널 폼(§8)
       ├─ PropertyPanel.tsx   # 선택 노드 타입에 따라 아래 폼 중 하나를 렌더
-      ├─ InputPanel.tsx      # inputSchema 빌더 + sampleInputs
-      ├─ AgentPanel.tsx      # label/model/prompt/outputSchema/...
-      └─ OutputPanel.tsx     # (거의 비어 있음 — 설명만)
+      ├─ InputPanel.tsx      # 설명만 (설정 없음 — 입력은 실행 시 텍스트 한 덩어리)
+      ├─ AgentPanel.tsx      # label / model / systemPrompt / userPrompt
+      ├─ OutputPanel.tsx     # 설명만 (집계 동작 안내)
+      └─ parts.tsx           # 공통 폼 조각(PanelBody·Field·InfoPanel)
 ```
 
 ---
@@ -242,14 +246,11 @@ frontend/src/
 // ── 그래프(React Flow toObject()) ─────────────────────────────
 export type NodeType = "input" | "agent" | "output";
 
-// 입력 양식 한 칸 (Architecture §4 — inputSchema)
-export type InputType = "text" | "paragraph" | "number" | "boolean" | "json";
-export interface InputField { id: string; label: string; type: InputType; required: boolean; }
-
-// 노드별 data 모양(백엔드가 읽는 키 그대로 — §8에서 상세)
-export interface InputNodeData  { inputSchema: InputField[]; sampleInputs: Record<string, unknown>; status?: NodeStatus; output?: unknown; }
-export interface AgentNodeData  { label: string; model: string; systemPrompt?: string; userPrompt?: string; outputSchema?: object | null; retries?: number; fieldId?: string; status?: NodeStatus; output?: unknown; }
-export interface OutputNodeData { status?: NodeStatus; output?: unknown; }
+// 노드별 data 모양(백엔드가 읽는 키 그대로 — §8에서 상세). v3: 입력 양식·출력 스키마·fieldId 없음.
+// ⚠ RF v12는 노드 data가 Record<string, unknown>을 만족해야 해 interface 대신 type으로 둔다(types.ts).
+export type InputNodeData  = { status?: NodeStatus; output?: unknown; };                          // 설정 없음
+export type AgentNodeData  = { label: string; model: string; systemPrompt?: string; userPrompt?: string; status?: NodeStatus; output?: unknown; };
+export type OutputNodeData = { status?: NodeStatus; output?: unknown; };                          // 설정 없음
 
 // ── Pipeline CRUD ─────────────────────────────────────────────
 export interface PipelineSummary { id: number; name: string; description: string | null; created_at: string; updated_at: string; }
@@ -261,7 +262,8 @@ export type NodeStatus = "running" | "done" | "error";  // 노드 1개의 상태
 
 export interface NodeState {           // 폴링 응답의 노드 1개 (LogEvent.data를 펼친 모양)
   status: NodeStatus;
-  output?: unknown;       // done일 때만(Agent=dict|str, Output=집계dict, Input=null)
+  label?: string;         // 실행 당시의 표시 이름(node_label) — 로그 상세가 UUID 대신 보여준다
+  output?: unknown;       // done일 때만(Agent=텍스트str, Output=집계dict, Input=null)
   tokens?: number;        // done(Agent)일 때
   cost?: number;
   duration_ms?: number;
@@ -270,7 +272,7 @@ export interface NodeState {           // 폴링 응답의 노드 1개 (LogEvent
 }
 
 // final_result는 status에 따라 의미가 다르다(⚠ 오버로드):
-//  - status==="done"  → Output 집계: { [agentLabel]: <agent 출력(dict 또는 string)> }
+//  - status==="done"  → Output 집계: { [agentLabel]: <agent 출력(텍스트)> }
 //                       ⚠ Output 노드에 '직접 연결된' Agent만 포함(중간 Agent는 빠짐 — graph.py)
 //  - status==="error" → 부분 실패: { partial: { [node_id]: 출력 }, failed_node: string | null }
 //  - status==="running" → null
@@ -280,6 +282,7 @@ export interface RunFailureResult { partial: Record<string, unknown>; failed_nod
 export interface RunStatusResponse {
   run_id: number;
   status: RunStatus;
+  inputs: Record<string, unknown>;   // 이 실행에 넣은 입력({input: "<자유 텍스트>"}) — RunView가 '입력'으로 표시
   final_result: RunSuccessResult | RunFailureResult | null;  // status로 분기해서 읽는다(위 주석)
   error: string | null;              // 실패 사유 문자열(취소·타임아웃·예외 — 아래 §9에서 구분)
   total_tokens: number;
@@ -311,7 +314,7 @@ export interface RunSummary {        // 실행 1건 요약(노드별 결과는 �
 4. 클라는 받은 `cursor`를 **다음 since로 그대로** 넘긴다. 바뀐 노드만 `updateNodeData(node_id, nodeState)`로 캔버스에 반영.
 5. **멈추는 조건**: 최상위 `status`가 `"done"` 또는 `"error"`면 폴링 종료. `done`이면 `final_result`를 Drawer에 표시.
 
-### 5-4. 모델 선택지 & 입력 타입 (`lib/constants.ts`)
+### 5-4. 모델 선택지 & 실행 입력 키 (`lib/constants.ts`)
 
 ```ts
 // agent_factory: bare "openai:"는 거부. "openai-chat:"/"openai-responses:" 또는 "anthropic:"만.
@@ -322,18 +325,15 @@ export const MODEL_OPTIONS = [
   { value: "openai-chat:gpt-4o",          label: "OpenAI GPT-4o" },
 ];
 
-export const INPUT_TYPES = [            // graph.py ALLOWED_INPUT_TYPES와 1:1
-  { value: "text",      label: "한 줄 텍스트" },
-  { value: "paragraph", label: "여러 줄 텍스트" },
-  { value: "number",    label: "숫자" },
-  { value: "boolean",   label: "예/아니오" },
-  { value: "json",      label: "JSON(자유 형식)" },
-];
+// 실행 입력의 약속된 키 — Playground가 {[RUNTIME_INPUT_KEY]: 텍스트}로 보내고 백엔드가 읽는다(단순화 v3).
+// ⚠ 백엔드 graph.py의 RUNTIME_INPUT_KEY와 값이 일치해야 한다(한쪽만 바꾸면 빈 입력으로 조용히 실행).
+export const RUNTIME_INPUT_KEY = "input";
+// (v3에서 INPUT_TYPES 삭제 — 입력 타입 개념이 사라졌다. 노드 타입 메타는 NODE_META에.)
 ```
 
 ### 5-5. ✅ 백엔드 추가 완료 — `GET /api/runs` (로그 목록용, read-only)
 
-> 프론트가 의존하는 **유일한 백엔드 변경**. 기존 `GET /api/pipelines`(목록) 패턴을 그대로 본떠 작고 안전하게 추가했다 — 실행 로직·5가지 불변식(Architecture §2)은 안 건드림. **구현·테스트 완료**(`test_api_runs.py` 3개: 목록·필터 / 소프트삭제 이력 보존 / 최신순 정렬, 전체 54개 통과).
+> 프론트가 의존하는 **유일한 백엔드 변경**. 기존 `GET /api/pipelines`(목록) 패턴을 그대로 본떠 작고 안전하게 추가했다 — 실행 로직·5가지 불변식(Architecture §2)은 안 건드림. **구현·테스트 완료**(`test_api_runs.py`: 목록·필터 / 소프트삭제 이력 보존 / 최신순 정렬, 백엔드 전체 38개 통과).
 
 **계약**
 - 경로: `GET /api/runs` · 쿼리 `pipeline_id: int | None`(없으면 전체, 있으면 그 파이프라인 실행만).
@@ -472,48 +472,22 @@ const router = createBrowserRouter([{
 > 편집은 React Flow의 **`updateNodeData(nodeId, partial)`** 로만 한다(`node.data` 직접 변경 ❌ — §13).
 > 아래 키는 **백엔드가 실제로 읽는 키**(agent_factory.py·graph.py에서 확인). 추가하거나 이름을 바꾸지 않는다.
 
-### 8-1. InputPanel — `data.inputSchema` + `data.sampleInputs`
+### 8-1. InputPanel — 설정 없음 (설명만)
 
-**입력 양식 빌더**(`inputSchema: InputField[]`): 칸을 추가/삭제하는 리스트.
-- 각 행: **label**(Input) · **type**(Select=INPUT_TYPES) · **required**(Switch) · **삭제** 버튼.
-- `id`는 자동 생성(예: `field_1`, 또는 label을 슬러그화). 백엔드는 `id`를 inputs의 키로 쓰므로 **고유·안정**해야 한다 → 한 번 만들면 id는 유지(label만 바꿔도 id 불변).
-- "+ 칸 추가" 버튼(shadcn Button).
+Input 노드는 **편집할 설정이 없다**(v3 — 입력 양식·타입 개념 제거). 패널엔 `InfoPanel`로 **설명만** 보여준다([InputPanel.tsx](frontend/src/editor/panels/InputPanel.tsx)): "이 노드는 워크플로우의 **시작 입력**입니다. 따로 설정할 건 없습니다. 실행할 때 플레이그라운드에서 입력 텍스트를 적습니다."
 
-**샘플 입력**(`sampleInputs: {fieldId: value}`, 선택): 각 필드 타입에 맞는 컨트롤(text→Input, paragraph→Textarea, number→number Input, boolean→Switch, json→Textarea). 플레이그라운드 기본값으로 쓰임(실행 시 실제 입력이 덮어씀). **저장 값도 타입을 맞춰 둔다**(number는 숫자, json은 parse된 객체) — 실행 입력과 같은 `coerceInputs` 규칙(§9-①). 그래야 샘플만으로 실행해도 422가 안 난다.
-
-> ⚠ **구현 순서**: 샘플 입력 *편집 UI*는 **7단계**에서 실행 입력 폼과 함께 만든다(타입별 컨트롤·`coerceInputs`를 한 번만 — 중복 제거). 5단계 InputPanel은 **양식 빌더(`inputSchema`)까지**, `sampleInputs`는 기본값 `{}`로만 둔다.
-
-> **질문지 = 한 인스턴스**(Architecture §4). 이 빌더로 `[{id:"q1", label:"사고 일시는?", type:"paragraph", required:true}]`를 만들면 그게 "질문지"다. 프론트도 "질문지"라는 특수 개념을 만들지 않는다.
+> **질문지 = 한 텍스트의 인스턴스**(Architecture §4). 입력 양식(칸)을 만들지 않고, 라벨이 필요하면 실행 시 **텍스트 안에 직접** 쓴다(예: `"사고 일시 → 작년쯤, 상대방 → 김OO"`). 프론트도 "질문지"·"입력 칸"이라는 특수 개념을 만들지 않는다.
 
 ### 8-2. AgentPanel — 시스템의 핵심
 
 | data 키 | 컨트롤 | 필수 | 비고 |
 | --- | --- | --- | --- |
-| `label` | Input | ✅ | fan-in 식별 키 → **고유해야 함**(중복 시 실행 422). 패널에서 중복이면 빨간 안내(§11) |
+| `label` | Input | ✅ | fan-in 식별 키 → **고유해야 함**(중복·빈값이면 실행 422·집계 키 깨짐). 패널에서 빈값/중복이면 빨간 안내 + 실행 비활성(§11). 칸을 떠날 때 공백 trim |
 | `model` | **Select**(MODEL_OPTIONS) | ✅ | 비면 실행 422. 기본값 `anthropic:claude-sonnet-4-6` |
-| `systemPrompt` | Textarea | 권장 | 역할/지시("무엇을 하라"). 출력 스키마의 설명으로도 쓰임 |
+| `systemPrompt` | Textarea | 권장 | 역할/지시("무엇을 하라"). **출력 형식도 여기서 말로** 알려준다(스키마가 없으므로) |
 | `userPrompt` | Textarea | 선택 | 비우면 백엔드 기본 트리거 문구 사용 |
-| `outputSchema` | **JSON Textarea**(검증) | 선택 | 비우면 순수 텍스트 출력. 채우면 구조화 출력(§아래) |
-| `retries` | number Input | 선택 | 기본 1. 출력 검증 실패 시 재시도 횟수 |
-| `fieldId` | **Select**(Input 필드 목록 + "전체") | 선택 | 이 노드가 **특정 입력 칸 하나에만** 집중(갈래 파이프의 핵심). ⚠ 가리키던 입력 칸/Input 노드가 삭제되면 이 `fieldId`를 "전체"(`undefined`)로 **자동 정리** — 안 하면 백엔드가 그 필드를 못 찾아 에이전트를 **빈 입력**으로 돌린다(`agent_factory`가 매칭 0개로 필터). graph.py는 `fieldId` 존재를 검증하지 않으므로 프론트가 정리해야 한다 |
 
-#### 결정 D4 — `outputSchema` 입력 방식
-
-| 선택지 | 장점 | 단점 |
-| --- | --- | --- |
-| **A. JSON 직접 입력(Textarea) + 실시간 검증** ✅추천(MVP) | 구현 단순. 백엔드가 받는 형식 그대로. 자유도 100% | JSON을 손으로 써야 함(개발자엔 OK, 비개발자엔 다소 부담) |
-| B. 비주얼 스키마 빌더(필드 추가 UI) | 비개발자 친화 | 구현 복잡(중첩·배열 지원이 까다로움) — 별도 Phase로 |
-
-**추천: A(MVP) → B(나중).** 지금은 JSON Textarea + "유효한 JSON인지" 즉시 검증 + 자주 쓰는 **프리셋 버튼**(예: "재질문 생성", "정보 추출", "충분성 검토" — Architecture §4의 3가지 예시 스키마를 그대로 채워줌)으로 비개발자 부담을 줄인다.
-
-```jsonc
-// "재질문 생성" 프리셋 예시(Architecture §4)
-{ "type": "object",
-  "properties": { "missing_info": {"type":"string"}, "followup_questions": {"type":"array","items":{"type":"string"}} },
-  "required": ["missing_info", "followup_questions"] }
-```
-
-> 백엔드 규칙(agent_factory): `outputSchema` 최상위 `type`은 반드시 `"object"`. 패널에서 이를 미리 검사해 친절히 안내.
+> **v3 단순화**: 출력이 **항상 순수 텍스트**라 `outputSchema`·`retries`·`fieldId` 컨트롤을 **전부 제거**했다 — AgentPanel은 이제 위 4칸뿐이다([AgentPanel.tsx](frontend/src/editor/panels/AgentPanel.tsx)). 특정 입력에만 집중시키려면(옛 `fieldId`) **시스템 프롬프트로 지시**한다(예: "사고 일시 부분만 보고 판단해"). 구조화 출력이 꼭 필요한 노드(라우터로 들어가는 값·DB 저장)는 나중에 그 노드에만 다시 얹는다(Architecture §4 / Simplification-Proposal §3-3). → 옛 **결정 D4(outputSchema 입력 방식)는 폐기**.
 
 ### 8-3. OutputPanel
 
@@ -529,11 +503,10 @@ shadcn **Sheet**(오른쪽 서랍)로 구현. 캔버스는 그대로 보이게(�
 
 ### 흐름
 
-1. **입력 폼(자동 생성)** — Input 노드의 `inputSchema`로 폼을 만든다(타입별 컨트롤은 §8-1과 동일). 샘플값이 있으면 미리 채움.
-   - ⚠ **전송 전 타입 변환 필수** — HTML 입력은 전부 **문자열**이라 그대로 보내면 백엔드 jsonschema 검증이 422로 막는다(예: `number` 필드의 `"5"`는 `{"type":"number"}` 불통과 — graph.py `validate_inputs`). 그래서 `start` 직전 각 값을 필드 타입에 맞게 바꾼다: `number`→`Number()`, `boolean`→Switch의 불리언 그대로, `json`→**`JSON.parse()`**(실패하면 "올바른 JSON이 아닙니다" 안내 후 전송 막기), `text`/`paragraph`→문자열 그대로. 작은 `coerceInputs(schema, raw)` 헬퍼를 `lib/utils.ts`에 둔다.
+1. **입력 폼 = Textarea 1개** — Input 노드는 설정이 없으니(v3) 폼도 자동 생성이 아니라 **자유 텍스트 한 칸**이다([Playground.tsx](frontend/src/editor/Playground.tsx)). 적은 텍스트를 약속된 키에 담아 `inputs = { input: "<텍스트>" }`로 보낸다 — **타입 변환(coerceInputs)·필드별 컨트롤은 없다**(전부 텍스트라 불필요, v3에서 제거).
 2. **실행 버튼** → `POST /api/runs/start { pipeline_id, inputs }`.
    - 저장 안 된 새 파이프라인이면 "먼저 저장하세요" 안내(실행은 저장된 `pipeline_id` 필요).
-   - 422면 `detail`(예: "입력이 양식과 맞지 않습니다 …")을 폼 위에 그대로 표시.
+   - 422면 `detail`(예: "Input 노드는 정확히 1개여야 합니다 …" 같은 **구조 오류**)을 토스트로 그대로 표시(입력 검증은 v3에서 없어졌고 422는 구조 오류뿐).
 3. **폴링 시작**(`useRunPolling(run_id, onDelta)`) — 훅이 **델타(바뀐 노드만)를 내부에서 누적**해 `run.nodes`를 *항상 전체*로 유지한다(아래 훅 코드의 누적 한 줄). 그래서 두 소비자가 각자 깔끔히 동작한다:
    - **캔버스 glow** — 훅이 이번 틱 델타(`data.nodes`)를 `onDelta` 콜백으로 넘기고, 호출부는 그 **바뀐 노드만** `updateNodeData`로 반영(노드가 `running→done`으로 색 변함, 전체 `setNodes` ❌ — §13).
    - **`RunView`의 노드별 결과** — 누적된 `run.nodes`(*전체*)를 읽어 그린다. 그래서 **Drawer(델타 폴링)·상세 페이지(전체 1회 로드) 양쪽에서 똑같이 동작**한다(중복 0). 외부에 별도 누적 state를 두지 않는다 — 누적은 훅 내부 한 곳뿐(상태 최소화 원칙 ②).
@@ -592,7 +565,7 @@ export function useRunPolling(
 > - **비모달 서랍**: Sheet를 `modal={false}` + `showOverlay={false}`(shadcn `sheet.tsx`에 `showOverlay` prop 추가)로 둬 **캔버스가 흐려지지 않고** 노드 glow를 옆에서 본다. 바깥 클릭으론 안 닫힘(`onInteractOutside` preventDefault), **실행 중엔 닫기 차단**(`handleOpenChange`가 `running`이면 무시 + X 숨김).
 > - **glow는 `updateNodeData`가 아니라 함수형 `setNodes`(`applyGlow`, EditorPage 소유)**: `updateNodeData`는 controlled 모드에서 `onNodesChange`(replace)를 호출해 그래프를 dirty로 만든다(실행만 해도 이탈 경고) → 함수형 set은 이를 안 거쳐 dirty 없이 '변한 노드만' 패치. 서랍 닫을 때 `clearGlow()`로 status/output을 비워 **편집 모드에선 뱃지가 사라진다**(뱃지는 실행 관련 상태가 있을 때만). 실행 중엔 노드 status에서 파생한 `displayEdges`로 **모든 엣지에 `animated`**(데이터 흐름 표시).
 > - **폴링 에러 처리**: `tick`을 `try/catch/finally`로 — 실패 시 무한 재시도를 멈추고 `run`을 `error`로 마감(첫 틱 실패로 null이어도 `running`이 풀려 서랍이 닫힘) + `inflight` 가드로 중복 요청 방지 + 같은 `run_id`일 때만 이전 nodes 병합.
-> - **공유/단순화**: 상태 뱃지 라벨·색은 `constants.ts`의 **`RUN_STATUS_META`**로 추출해 `NodeShell`·`RunView`가 공유. 입력 칸 컨트롤은 모듈 스코프 **`FieldControl`** 컴포넌트(remount 함정 회피). `coerceInputs`는 `lib/utils.ts`(평평한 `{values,errors}`).
+> - **공유/단순화**: 상태 뱃지 라벨·색은 `constants.ts`의 **`RUN_STATUS_META`**로 추출해 `NodeShell`·`RunView`가 공유. (v3에서 입력 폼이 **Textarea 1개**가 되며 `FieldControl`·`coerceInputs`는 제거됨 — 입력 키는 `RUNTIME_INPUT_KEY`.)
 
 ---
 
@@ -632,7 +605,6 @@ export function useRunPolling(
 | Output 정확히 1개 | 팔레트에서 2번째 Output 추가 비활성 |
 | Agent `label` 고유 | AgentPanel에서 **비었거나** 중복인 label이면 빨간 안내 + 실행 버튼 비활성(빈 label은 `None` 키로 충돌·집계 키가 깨짐) |
 | Agent `model` 필수 | model 미선택이면 노드에 경고 표시 + 실행 비활성 |
-| 입력 타입은 5종만 | InputPanel의 type은 Select라 애초에 5종만 선택 가능 |
 | 끊긴 엣지 거부 | React Flow가 노드 삭제 시 연결 엣지를 자동 제거 → 자연 충족 |
 | 사이클 금지(DAG) | `isValidConnection`으로 역방향/자기연결 차단(완전한 사이클 검사는 실행 시 백엔드가) |
 
@@ -694,7 +666,7 @@ export function useRunPolling(
 | 6 | **저장/불러오기** — Toolbar 저장(POST/PUT) + 에디터 loader(GET) | 저장 후 새로고침해도 그래프가 복원됨 |
 | 7 | **실행 + 폴링** — `Playground` + `useRunPolling` + `RunView` | 입력 넣고 실행→노드가 `running→done`으로 빛나고 final_result 표시 ✅ |
 | 8 | **검증 가드 + 토스트** — 실행 전 점검 + 422 메시지 표시 + Sonner | 잘못된 그래프/입력에 친절한 안내가 뜸 |
-| 9 | ✅ **백엔드 `GET /api/runs`** — `RunSummary` 스키마 + `list_runs` 핸들러 + 테스트(§5-5) | **완료** — `test_api_runs.py` 3개 통과(전체 54개) |
+| 9 | ✅ **백엔드 `GET /api/runs`** — `RunSummary` 스키마 + `list_runs` 핸들러 + 테스트(§5-5) | **완료** — `test_api_runs.py` 통과(백엔드 전체 38개) |
 | 10 | **로그 화면** — `LogsPage`(`/runs`, loader) + `RunDetailPage`(`/runs/:runId`, `RunView` 재사용) | 목록에서 행 클릭→실행 상세가 전체화면으로 보임 |
 
 > 1차 검증 use case(Architecture §1): 6~7단계 후 "얇은 답변 → 재질문 목록 생성"을 end-to-end로 확인하면 핵심 MVP 완료. **9는 이미 끝났다(백엔드 선행 완료)** — 10(로그 화면)은 7번의 `RunView`를 재사용해 붙이기만 하면 된다.
@@ -704,7 +676,7 @@ export function useRunPolling(
 ## 15. 백엔드 변경 & 향후 자리
 
 **추가 완료한 백엔드(D5):**
-- ✅ **`GET /api/runs`**(실행 이력 목록) — §5-5에 계약·구현. 로그 목록 화면(`/runs`)의 데이터원. (테스트 포함 54개 통과)
+- ✅ **`GET /api/runs`**(실행 이력 목록) — §5-5에 계약·구현. 로그 목록 화면(`/runs`)의 데이터원. (테스트 포함 백엔드 38개 통과)
 
 **아직 안 하는 것(필요해지면):**
 - **실행 재생**(`GET /api/runs/{id}/logs`, seq 순 단계별 타임라인) — 상세 페이지는 `GET /api/runs/{id}`의 최종 상태로 충분. "한 단계씩 되감기"가 필요해지면 추가.
@@ -749,5 +721,5 @@ export function useRunPolling(
 | D1 화면 구성 | 목록 + 에디터 + 로그(목록·상세), 실행은 Drawer | §3 |
 | D2 데이터 로딩 | react-router loader/action (`useEffect` 0개) | §6 |
 | D3 저장 | 수동 "저장" 버튼 | §7-5 |
-| D4 outputSchema | JSON Textarea + 프리셋(나중에 비주얼 빌더) | §8-2 |
+| ~~D4 outputSchema~~ | **v3에서 폐기** — 출력은 항상 텍스트(출력 스키마 제거) | §8-2 |
 | D5 로그 페이지 | 백엔드 `GET /api/runs` 1개 추가 + LogsPage·RunDetailPage(RunView 공유) | §3·§5-5·§10-2 |

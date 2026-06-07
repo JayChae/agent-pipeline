@@ -5,13 +5,13 @@
 
 | 항목      | 내용                                                                                                  |
 | --------- | ----------------------------------------------------------------------------------------------------- |
-| 문서 상태 | **v2 — 범용 엔진으로 재설계.** Phase 0·1 구현 완료, Phase 2~ 계획                                       |
-| 작성일    | 2026-06-06                                                                                            |
+| 문서 상태 | **v3 — 입력·출력 전부 "텍스트"로 단순화.** 백엔드 엔진 완성 + 프론트 에디터(Phase 7) 구현 중            |
+| 작성일    | 2026-06-06 (v3 동기화: 2026-06-07)                                                                    |
 | 대상 독자 | 개발자 중심 — 입문자는 **부록 B 용어 설명**과 [비개발자용 문서](./Architecture_non_developers.md) 병행 |
 | 1차 use case | 소장(訴狀) 질문지 **재질문(follow-up) 생성** — 범용 시스템 위의 **한 인스턴스**                    |
-| 재설계 근거 | [Redesign-Proposal.md](./Redesign-Proposal.md) (멀티 에이전트 설계·적대적 검증)                     |
+| 재설계 근거 | [Redesign-Proposal.md](./Redesign-Proposal.md)(v2 멀티 에이전트·적대적 검증) · [Simplification-Proposal.md](./Simplification-Proposal.md)(v3 텍스트 단순화) · 프론트는 [Frontend-Design.md](./Frontend-Design.md) |
 
-> **v1 → v2 한 줄 요약**: 시스템이 "질문지(questionnaire/answers)"를 알던 것을, **"범용 입력(inputSchema/inputs)"** 만 알게 바꿨다. 질문지는 이제 *코드*가 아니라 *데이터(inputSchema 값)* 다. 실행 엔진(`execute()`)·로그·폴링 계약은 **그대로**.
+> **v1 → v2 → v3 한 줄 요약**: (v2) 시스템이 "질문지(questionnaire/answers)"를 알던 것을 **"범용 입력(inputSchema/inputs)"** 만 알게 바꿨고 → (v3) 그 입력·출력마저 **전부 자유 텍스트(string)** 로 통일했다. 이제 입력은 **텍스트 박스 1개**(`{input: "..."}`)이고 Agent 출력은 **항상 순수 텍스트**다. "출력 스키마·입력 양식(칸)·입력 타입·`fieldId`" 개념을 전부 제거 — 비개발자(법무팀)가 쓰기 쉽게(이유는 [Simplification-Proposal.md](./Simplification-Proposal.md)). 실행 엔진(`execute()`)·로그·폴링 계약은 **그대로**(5가지 불변식 유지).
 
 ---
 
@@ -19,31 +19,34 @@
 
 | Phase | 내용 | 상태 |
 | --- | --- | --- |
-| **0** | **deps 범용화** — `NodeDeps{inputs, input_schema, upstream}`, 질문지 = inputSchema 한 인스턴스 | ✅ **완료** |
-| **1** | **입력 계약 검증** — `schema_from_fields` + `/runs/start`에서 입력 타입/필수 검증 → 422 | ✅ **완료** |
+| **0** | **deps 범용화** — 질문지 전용 deps → 범용 입력(v3에서 텍스트 한 덩어리로 더 단순화) | ✅ **완료** |
+| **1** | ~~입력 계약 검증~~ — `schema_from_fields`/`validate_inputs`로 입력 타입·필수 → 422 | ⛔ **v3에서 제거** (입력이 자유 텍스트라 타입 검증이 불필요) |
+| **v3** | **텍스트 단순화** — 입력·출력 전부 string, `inputSchema`·`outputSchema`·`fieldId`·입력 타입 제거 | ✅ **완료** ([Simplification-Proposal.md](./Simplification-Proposal.md)) |
 | **2** | 라우터(조건 분기) — Router 노드 + `EXCLUDED` 값 전파 | ⬜ 계획 (§4·§7) |
 | **3** | 서브플로우(조립·중첩) — Subflow 노드 + 실행 전 flatten | ⬜ 계획 (§4·§7) |
 | **4** | 프로덕션(자동 실행) — 큐(Run 재사용) + 단일 워커 + graph 스냅샷 | ⬜ 계획 (§13) |
 | **5** | 루프 — Loop 노드 + 경계 while + maxIterations | ⬜ 계획 (§4·§7) |
 | **6** | 도구 — Agent에 tools attach (`data.tools` + TOOL_REGISTRY) | ⬜ 계획 (§4) |
-| **7** | 프론트 에디터 — 커스텀 노드 + 폼 스키마 빌더 + ~~Pipeline CRUD~~(API ✅ §6) | ⬜ 계획 (§8) |
+| **7** | 프론트 에디터 — 커스텀 노드 + 캔버스 + 속성 패널 + 실행 플레이그라운드 + 로그 화면 | 🔵 **구현 중** (MVP 도달 — §3·§8 / [Frontend-Design.md](./Frontend-Design.md)) |
 
-> 본문에서 **✅ 구현됨 / ⬜ 계획**을 명시합니다. 계획 항목은 "어떻게 얹힐지"까지 설계해 두되 코드엔 아직 없습니다.
-> 개발 순서·체크리스트는 [TODO.md](./TODO.md)에 있습니다.
+> 본문에서 **✅ 구현됨 / 🔵 구현 중 / ⬜ 계획 / ⛔ 제거**를 명시합니다. 계획 항목은 "어떻게 얹힐지"까지 설계해 두되 코드엔 아직 없습니다.
+> 개발 순서·체크리스트는 [TODO.md](./TODO.md), 프론트 상세는 [Frontend-Design.md](./Frontend-Design.md)에 있습니다.
+
+> **v3 단순화 메모(Phase 0·1과의 관계)**: Phase 0는 "질문지 전용 → 범용 입력"으로 일반화했고, Phase 1은 그 범용 입력에 타입/필수 검증을 붙였다. v3는 **"어차피 LLM은 모든 걸 텍스트로 주고받는다"** 는 통찰로 한 걸음 더 갔다 — 입력을 **자유 텍스트 한 덩어리**로 통일해 입력 양식(칸)·타입 자체를 없애니, Phase 1의 입력 검증은 검증할 대상이 사라져 함께 제거됐다. 구조 검증(`validate_graph`)은 그대로다.
 
 ---
 
 ## 0. 한눈에 보기 (TL;DR)
 
-- **프론트엔드**: React + Vite + TS + `@xyflow/react`(React Flow v12) + Tailwind/shadcn — 드래그앤드롭 캔버스. (⬜ Phase 7, 현재 빈 스캐폴드)
+- **프론트엔드**: React + Vite + TS + `@xyflow/react`(React Flow v12) + Tailwind/shadcn — 드래그앤드롭 캔버스. (🔵 Phase 7 구현 중 — 에디터·캔버스·노드 3종·속성 패널·실행 플레이그라운드·로그 화면까지 동작, §3·§8)
 - **백엔드**: FastAPI + Pydantic AI + SQLite(SQLModel) — 노드를 런타임에 Agent로 만들어 실행. (✅)
 - **실행 엔진**: 그래프 라이브러리 없이 **얇은 커스텀 실행기**(위상정렬 + 노드별 Agent 실행, ≈120줄). 단일 seam `execute(graph, inputs, emit, …)`. (✅)
-- **범용 입력**: Input 노드가 **`inputSchema`(입력 양식)** 를 소유한다. 질문지·계약서·어떤 업무든 inputSchema에 필드만 다르게 정의 → **질문지는 한 인스턴스**(§2·§4). (✅)
-- **범용 Agent 노드 1종**을 조립. 역할(추출/생성/검토)은 **프롬프트 + 출력 스키마(UI에서 JSON으로 정의)** 로만 구분 → 같은 스키마를 `jsonschema`로 돌려 검증·자동 재시도(§4). (✅)
+- **입력은 텍스트 박스 1개**: Input 노드는 **설정이 없다**. 실행 시 자유 텍스트 한 덩어리(`{input: "..."}`)를 넣으면 deps로 하류에 노출. 라벨이 필요하면 텍스트 안에 직접 쓴다(예: `"사고 일시 → 작년쯤"`) → **질문지도 한 텍스트의 한 인스턴스**(§2·§4). (✅ v3)
+- **범용 Agent 노드 1종**을 조립. 역할(추출/생성/검토)은 **프롬프트로만** 구분하고, **출력은 항상 순수 텍스트**(`output_type=str`) — 구조화 출력·검증·재시도 없음(§4). (✅ v3)
 - **흐름**: `Input → Agent(들) → Output` 단방향 DAG. **갈래(fan-out)·합치기(fan-in) 지원**. MVP는 **순차 실행**(노드 하나씩). (✅)
 - **조립·중첩·분기로 확장**: 파이프라인을 **컴포넌트처럼 다시 조립**(Subflow), **조건 분기**(Router), **경계 루프**(Loop)로 키운다 — 모두 아래 **5가지 불변식** 위에 *값·변환·핸들러*로만 얹힌다(§2). (⬜ 계획)
 - **실시간**: **폴링**(브라우저가 ~1초마다 `/runs/{id}`를 GET). 타이핑 효과가 필요해지면 나중에 SSE로 업그레이드. (✅)
-- **로그**: 모든 로그·비용을 **자체 LogsPage에서 관리**. DB엔 노드별 상태(running/done)·최종 출력 + **요약 지표(토큰·비용·소요시간·재시도)를 노드당 1행**으로 저장. (✅ 백엔드 / ⬜ 페이지는 Phase 7)
+- **로그**: 모든 로그·비용을 **자체 로그 화면에서 관리**. DB엔 노드별 상태(running/done)·최종 출력 + **요약 지표(토큰·비용·소요시간·재시도)를 노드당 1행**으로 저장. (✅ 백엔드 / 🔵 로그 화면 Phase 7)
 - **개발 원칙**: 모든 구현은 **공식문서를 확인한 뒤** 진행한다(추측 금지). **한 PR = 한 개념**(입문자 친화).
 
 전체 데이터 흐름:
@@ -51,15 +54,15 @@
 ```
 [브라우저]                                   [FastAPI 서버]
 React + @xyflow/react 캔버스                  /api/pipelines    (CRUD ✅ soft delete)
-  ├ 좌: 노드 팔레트(드래그)  POST graph+inputs  /api/runs/start   (입력검증→run_id 즉시 반환, 백그라운드 실행)
+  ├ 좌: 노드 팔레트(드래그)  POST graph+inputs  /api/runs/start   (구조검증→run_id 즉시 반환, 백그라운드 실행)
   ├ 중: 캔버스(노드 연결)   ─────────────────▶  /api/runs         (실행 이력 목록 ✅ RunSummary)
   └ 우: 속성 패널(노드 편집)  ◀──1초 폴링(GET)──  /api/runs/{id}    (노드별 상태/결과)
                                                   │               /api/runs/{id}/logs (재생 ⬜ 보류)
                                                   ▼
                           asyncio.create_task → executor.execute(graph, inputs, emit)
-                            1) validate_graph(Input/Output 각 1개·입력타입·label 고유) + topo_sort(Kahn)
-                            2) build_deps: Input.inputSchema + 실행 inputs → NodeDeps
-                            3) 노드 순회 → agent_factory가 Agent 생성 → agent.run() 1회
+                            1) validate_graph(Input/Output 각 1개·Agent label 고유·model 필수) + topo_sort(Kahn)
+                            2) build_deps: 실행 inputs["input"](자유 텍스트) → NodeDeps{input_text}
+                            3) 노드 순회 → agent_factory가 Agent 생성(output_type=str) → agent.run() 1회
                             4) emit → 노드 상태(running/done/error)를 LogEvent 1행으로 기록
                                                   │
                                                   ▼
@@ -93,10 +96,10 @@ React + @xyflow/react 캔버스                  /api/pipelines    (CRUD ✅ sof
 | 항목        | 결정                                                               | 이유                                                                                                                                                              |
 | ----------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 실행 엔진   | **얇은 커스텀 실행기** (pydantic-graph 미사용)                     | UI가 내놓는 `{nodes, edges}` JSON을 그대로 1:1 소비. pydantic-graph 안정판은 엣지를 *파이썬 타입 주석*에 박는 구조라 데이터로 그래프를 조립하는 UI와 안 맞음(부록 C) |
-| 입력 모델   | **범용 `inputSchema` (Input 노드가 소유)**                        | 질문지 전용 필드를 코드에서 제거. 질문지=`type:paragraph` 필드들의 한 인스턴스. 외부 시스템이 같은 스키마로 호출(§4-1·§13). **v2의 핵심 변경**                       |
+| 입력 모델   | **자유 텍스트 한 덩어리 (`{input: "..."}`)**                      | 입력 양식(칸)·타입 개념을 제거. 라벨이 필요하면 텍스트 안에 직접 쓴다 → 질문지도 한 텍스트의 인스턴스. 외부 시스템도 같은 한 문자열로 호출(§4-1·§13). **v3의 핵심 변경**   |
 | LLM 제공자  | **둘 다 — 노드별 드롭다운 선택**                                   | `anthropic:claude-...` / `openai-chat:...` 문자열만 바꾸면 됨                                                                                                       |
-| 노드 모델   | **범용 Agent 노드 1종 (+ 계획된 Router/Subflow/Loop)**            | 역할은 프롬프트·출력 스키마로만 구분. 새 노드 타입은 "진짜 새 실행 의미"가 있을 때만(Router/Subflow/Loop). Tool·Trigger는 노드가 아님(§4)                            |
-| 출력 타입   | **UI JSON 스키마 → StructuredDict + output_validator(jsonschema)** | Pydantic AI 강점(출력 검증·자동 재시도) + UI 자유도. StructuredDict는 검증을 안 하므로(공식문서) 같은 스키마를 `jsonschema`로 직접 검증·재시도                       |
+| 노드 모델   | **범용 Agent 노드 1종 (+ 계획된 Router/Subflow/Loop)**            | 역할은 **프롬프트로만** 구분. 새 노드 타입은 "진짜 새 실행 의미"가 있을 때만(Router/Subflow/Loop). Tool·Trigger는 노드가 아님(§4)                                      |
+| 출력 타입   | **항상 순수 텍스트 (`output_type=str`)**                          | 모든 노드 출력이 string(pydantic-ai 기본값). 구조화 출력·`jsonschema` 검증·재시도 없음 — 노드 사이는 자연어로 흐른다. 구조가 꼭 필요한 곳(라우터·DB 저장)만 나중에 그 노드에만 다시 얹는다(§4·Simplification-Proposal §3-3) |
 | 실시간 통신 | **폴링**(1초 GET) — MVP                                            | 노드 상태/결과만 보이면 충분. 배관 최소. 타이핑 효과가 필요하면 `emit`만 SSE로 교체                                                                                 |
 | 저장소      | **SQLite + SQLModel**                                              | 클래스 1개 = 테이블. 그래프는 JSON 컬럼에 통째 저장(노드 종류 늘어도 스키마 불변)                                                                                   |
 | 인증/사용자 | **MVP는 단일 내부 사용자, 인증 없음**                              | 내부 도구. 프로덕션 전환 시 내부 API 키(§13)                                                                                                                       |
@@ -137,30 +140,40 @@ agent-system/
 │  │  ├─ models.py          # SQLModel: Pipeline / Run / LogEvent + 상태·이벤트 상수  ✅
 │  │  ├─ db.py              # 엔진 + create_all + PRAGMA(WAL·busy_timeout·FK)        ✅
 │  │  ├─ schemas.py         # 요청/응답 Pydantic 모델 (RunStartRequest.inputs 등)    ✅
-│  │  ├─ runs.py            # /api/runs/* (입력검증→백그라운드 실행·증분 폴링·취소·타임아웃·실행이력목록) ✅
+│  │  ├─ runs.py            # /api/runs/* (구조검증→백그라운드 실행·증분 폴링·취소·타임아웃·실행이력목록) ✅
 │  │  ├─ pipelines.py       # /api/pipelines/* (CRUD — 그래프 저장·복원 + soft delete)   ✅
 │  │  ├─ executor.py        # execute(graph, inputs, emit, …) seam + run_node 분기   ✅
-│  │  ├─ graph.py           # validate_graph·topo_sort·build_deps·gather_upstream
-│  │  │                     #   + schema_from_fields·validate_inputs(입력계약) + 타입표 ✅
-│  │  ├─ agent_factory.py   # node.data -> Agent (범용 빌드 + NodeDeps + JSON스키마→validator) ✅
+│  │  ├─ graph.py           # validate_graph·graph_error·topo_sort·build_deps·gather_upstream·node_label ✅
+│  │  ├─ agent_factory.py   # node.data -> Agent (범용 빌드 + NodeDeps{input_text} + output_type=str) ✅
 │  │  ├─ metrics.py         # 결과 -> 요약지표(토큰·비용·재시도). 순수함수, DB 무관     ✅
 │  │  ├─ runlog.py          # emit = LogEvent 1행 기록 + seq 채번 + run 합계 누적      ✅
+│  │  ├─ sample_graph.py    # 공용 샘플 그래프 + 입력(run_cli·테스트가 공유)            ✅
 │  │  └─ run_cli.py         # 눈으로 확인용 CLI 러너(하드코딩 그래프 end-to-end)        ✅
 │  │  # (계획) flatten_graph(§7-Subflow)·router/loop 핸들러는 위 파일에 함수로 추가
-│  ├─ tests/                # 54개 통과 (graph·agent_factory·executor·api_runs·api_pipelines) ✅
+│  ├─ tests/                # 38개 통과 (graph·agent_factory·executor·api_runs·api_pipelines) ✅
 │  ├─ .env.example          # ANTHROPIC_API_KEY=, OPENAI_API_KEY=, RUN_TIMEOUT_SECONDS=
 │  └─ pyproject.toml        # 의존성
-├─ frontend/                # ⬜ Phase 7 — 현재 빈 Vite 스캐폴드
-│  └─ src/ …                # editor/(Palette·PropertyPanel·nodeTypes·nodes), pages/, lib/
-├─ Architecture.md          # ← 이 문서 (설계 of record)
+├─ frontend/                # 🔵 Phase 7 구현 중 (Vite+React+TS+@xyflow/react+shadcn) — 상세는 Frontend-Design.md
+│  └─ src/
+│     ├─ main.tsx · router.tsx · index.css       # 라우터 + RF CSS import + 디자인 토큰
+│     ├─ lib/               # api·types·constants·routeData·useRunPolling·utils
+│     ├─ pages/             # Pipelines · Editor · Logs · RunDetail · Error
+│     ├─ run/RunView.tsx    # 실행 결과 렌더(플레이그라운드 서랍·상세 페이지가 공유)
+│     ├─ editor/            # Canvas · Palette · Toolbar · Playground · validateGraph · nodeTypes
+│     │   ├─ nodes/         #   Input · Agent · Output · NodeShell(공통 껍데기)
+│     │   └─ panels/        #   Property · Input · Agent · Output (label·model·프롬프트만)
+│     └─ components/ui/     # shadcn 컴포넌트
+├─ Architecture.md          # ← 이 문서 (백엔드 설계 of record)
+├─ Frontend-Design.md       # 프론트 에디터(Phase 7) 설계
 ├─ Redesign-Proposal.md     # v2 재설계 제안·결정 기록(근거)
+├─ Simplification-Proposal.md  # v3 텍스트 단순화 결정·구현 기록(근거)
 └─ TODO.md                  # 개발 순서 체크리스트
 ```
 
 레이어별 책임:
 
-1. **Frontend 캔버스**(⬜) — 드래그앤드롭 에디터. 그래프 레이아웃의 source of truth.
-2. **API (FastAPI)**(✅) — 얇은 HTTP 경계. CRUD + run 시작(백그라운드) + 상태 폴링 + 입력 검증.
+1. **Frontend 캔버스**(🔵) — 드래그앤드롭 에디터. 그래프 레이아웃의 source of truth.
+2. **API (FastAPI)**(✅) — 얇은 HTTP 경계. CRUD + run 시작(백그라운드) + 상태 폴링 + 구조 검증.
 3. **Executor**(✅) — ≈120줄 핵심. 위상정렬 + 노드 루프 + 상태 이벤트 정규화. 단일 seam `execute()`.
 4. **Agent factory**(✅) — `node.data` → `pydantic_ai.Agent` 런타임 생성.
 5. **Persistence**(✅) — 그래프/입력은 JSON 컬럼으로 통째 저장. 노드 상태/출력 = LogEvent 행.
@@ -175,49 +188,45 @@ agent-system/
 
 ### 현재 구현된 3종 (Input · Agent · Output) ✅
 
-#### (1) Input / 범용 입력 — 시작 노드 (파이프당 1개)
+#### (1) Input / 시작 입력 — 시작 노드 (파이프당 1개)
 
-- **역할**: 워크플로우의 **입력 양식(inputSchema)** 과 값을 보관하고 deps로 하류 노드에 노출. **IO 계약의 단일 진실원천(SSOT).**
-- **입력**: 없음(루트). 실행 시 `/runs/start` 바디의 `{ inputs }`가 이 노드의 샘플값 위에 병합됨(**실행값 우선**).
-- **data 설정**:
-  - `inputSchema`: `[{ id, label, type, required }]` — 입력 칸 목록.
-  - `sampleInputs`: `{ fieldId: value }` — 플레이그라운드용 샘플값(실행값에 덮어써짐).
-- **출력(deps)**: `NodeDeps{ inputs, input_schema, upstream }`(§7).
-- **입력 타입(5종, `graph.py`의 `_TYPE_TO_JSONSCHEMA`)**: `text`·`paragraph`(둘 다 문자열) · `number` · `boolean` · `json`(제약 없음). 타입을 늘릴 땐(`file`·`select` 등) 이 표에 **한 줄만 추가** — `validate_graph`가 허용 목록(`ALLOWED_INPUT_TYPES`)으로 미지의 타입을 거부하므로 조용히 새지 않는다.
+- **역할**: 워크플로우의 **시작 입력(자유 텍스트)** 을 deps로 하류 노드에 노출하는 루트. **설정이 없다**(v3 — 입력 양식·타입 개념을 제거).
+- **입력**: 없음(루트). 실행 시 `/runs/start` 바디의 `{ inputs }` = `{"input": "<자유 텍스트>"}` 한 덩어리가 그대로 들어온다.
+- **data 설정**: **없음.** Input 노드는 캔버스에 놓기만 하면 된다(우 패널엔 설명만).
+- **출력(deps)**: `NodeDeps{ input_text, upstream }`(§7) — `input_text`는 실행 입력의 약속된 키 `input`에서 읽은 자유 텍스트.
 
-> **질문지 = 한 인스턴스**: `inputSchema = [{id:"q1", label:"사고 일시는?", type:"paragraph", required:true}, …]`, `inputs = {"q1": "..."}`. 시스템 코드는 "질문지"를 모른다 — *데이터*만 다를 뿐이다.
+> **질문지 = 한 텍스트의 인스턴스**: 시스템 코드는 "질문지"도 "입력 양식"도 모른다 — 그냥 텍스트 한 덩어리만 받는다. 라벨이 필요하면 **텍스트 안에 직접** 쓴다.
 >
 > ```
-> [지금 v2]  Input{ inputSchema:[{id,label,type,required}], sampleInputs:{} }
->   └ 질문지 파이프    = inputSchema:[{id:"q1", label:"사고 일시는?", type:"paragraph"}]
->   └ 계약서 검토 파이프 = inputSchema:[{id:"contract", label:"계약서 본문", type:"paragraph"},
->                                      {id:"party", label:"상대방", type:"text"}]
->   └ 어떤 업무든      = inputSchema에 필드만 다르게 정의
+> [v3]  Input{ } (설정 없음)
+>   실행 입력 = {"input": "사고 일시 → 작년쯤, 상대방 → 김OO"}   ← 질문지
+>             = {"input": "<계약서 본문>\n상대방: ..."}            ← 계약서 검토
+>             = 어떤 업무든 한 텍스트로
 > ```
 >
-> 이 패턴은 업계 표준(n8n *Execute Sub-workflow Trigger*, Dify *Start 노드*, Flowise *Start 노드*)이다.
+> 질문(라벨)을 파이프라인에 따로 저장하지 않는 trade-off를 감수한 선택이다 — 채우는 사람/외부 시스템이 텍스트 안에 라벨까지 포함한다(이유는 Simplification-Proposal §4). 입력을 정말 둘로 나눠야 하면 칸 개념을 도로 얹을 수 있다(엔진 seam 불변).
 
 #### (2) Agent / 범용 LLM 노드 — **시스템의 핵심**
 
-도메인 특화 노드를 따로 만들지 않는다. **노드 타입은 이 하나**이고, 역할은 **프롬프트 + 출력 스키마**로만 정한다.
+도메인 특화 노드를 따로 만들지 않는다. **노드 타입은 이 하나**이고, 역할은 **프롬프트로만** 정한다(출력은 항상 텍스트).
 
-- **역할**: deps(입력 + 상류 노드 출력)를 받아, 설정된 프롬프트로 LLM을 1회 실행하고 결과를 구조화 출력.
+- **역할**: deps(입력 텍스트 + 상류 노드 출력)를 받아, 설정된 프롬프트로 LLM을 1회 실행하고 결과를 **순수 텍스트로** 출력.
 - **입력 (모두 `deps` 한 통로로 — 역할=프롬프트 / 데이터=deps 분리)**:
-  - `deps`(입력 + **상류 출력**) — `NodeDeps`에 담아 **하나의 `@agent.system_prompt(ctx)`로** 사람이 읽기 좋은 블록으로 주입(프롬프트 문자열에 데이터를 박지 않음). 구현은 §7.
-  - 상류 노드 출력 — `gather_upstream_outputs`로 모아 `deps.upstream`에 실음. fan-in이면 들어오는 엣지 수만큼 여러 개. **`upstream` 키는 label이라 label 중복은 출력을 조용히 덮어씀 → `validate_graph`가 Agent label 고유성을 강제.**
-  - (선택) **`fieldId`** — 노드가 **특정 입력 필드 하나에만** 집중하게 하는 필터(v1의 `questionId`를 일반화). 설정하면 deps의 inputSchema·inputs를 그 필드만 남겨 주입, 비우면 전체. 갈래 파이프(아래)의 핵심 장치.
-- **출력(타입 지정)**: 우 패널에서 **출력 스키마를 JSON으로 정의** → `StructuredDict(json_schema)`로 빌드. StructuredDict는 검증을 안 하므로, **같은 스키마로 `@agent.output_validator`** 를 만들어 `jsonschema.validate`로 검증하고 실패 시 `ModelRetry`로 재시도(`retries`). 빈 스키마면 `output_type=str`(순수 텍스트).
-- **data 설정**: `label` / **`model` 드롭다운** / `systemPrompt` / (선택)`userPrompt` / `outputSchema`(JSON) / `retries` / (선택)`fieldId` / **(선택, ⬜ Phase 6)`tools`**.
+  - `deps`(입력 텍스트 + **상류 출력**) — `NodeDeps`에 담아 **하나의 `@agent.system_prompt(ctx)`로** 사람이 읽기 좋은 블록으로 주입(프롬프트 문자열에 데이터를 박지 않음). 구현은 §7.
+  - 상류 노드 출력 — `gather_upstream_outputs`로 모아 `deps.upstream`에 실음(이제 항상 텍스트). fan-in이면 들어오는 엣지 수만큼 여러 개. **`upstream` 키는 label이라 label 중복은 출력을 조용히 덮어씀 → `validate_graph`가 Agent label 고유성을 강제.**
+  - 특정 입력에만 집중시키려면(옛 `fieldId`) **프롬프트로 지시**한다(예: "사고 일시 부분만 보고 판단해") — 별도 설정이 아니다(v3에서 `fieldId` 제거).
+- **출력**: **항상 순수 텍스트(`output_type=str`)** — pydantic-ai 기본값. 구조화 출력·`jsonschema` 검증·자동 재시도(`retries`)는 제거. 노드 사이는 자연어로 흐른다(다음 LLM이 그대로 읽음). 구조가 꼭 필요한 노드(라우터로 들어가는 값·DB 저장)는 나중에 그 노드에만 다시 얹는다(Simplification-Proposal §3-3).
+- **data 설정**: `label` / **`model` 드롭다운** / `systemPrompt` / (선택)`userPrompt` / **(선택, ⬜ Phase 6)`tools`**.
   - model 후보: `anthropic:claude-sonnet-4-6`·`claude-opus-4-8`·`claude-haiku-4-5`, `openai-chat:<id>`. (bare `openai:`는 거부.)
-- **역할은 설정으로 정의** (프롬프트+스키마만 다르게):
-  - _재질문 생성_: `{ missing_info: string, followup_questions: string[] }`.
-  - _정보 추출_: `{ fields: { <키>: string } }`.
-  - _충분성 검토_: `{ is_sufficient: bool, notes: string }`.
+- **역할은 프롬프트로만 정의** (예시):
+  - _재질문 생성_: "부족한 답변의 빈틈을 메울 재질문 목록을 만들어라."
+  - _정보 추출_: "본문에서 핵심 사실을 항목별로 정리하라."
+  - _충분성 검토_: "답변이 충분한지 판단하고 이유를 적어라."
 
 #### (3) Output / 결과 — 종료 노드 (파이프당 1개)
 
-- **역할**: 상류 Agent 출력들을 `{ label: output }`로 집계해 run의 최종 결과로. (계획: `EXCLUDED` 상류는 제외.)
-- **출력**: `final_result`(JSON) → Run에 저장 + 로그 노출.
+- **역할**: 상류 Agent 출력(텍스트)들을 `{ label: output }`로 집계해 run의 최종 결과로. (계획: `EXCLUDED` 상류는 제외.)
+- **출력**: `final_result`(`{label: 텍스트}` dict) → Run에 저장 + 로그 노출.
 
 ### 계획된 3종 (Router · Subflow · Loop) ⬜
 
@@ -233,15 +242,15 @@ agent-system/
 
 #### 갈래 파이프 예시 — fan-out → fan-in (새 노드 0개)
 
-입력 필드가 N개일 때, **필드마다 따로 갈래**로 검토·재질문하고 마지막에 **통합검수 에이전트**로 모은다.
+한 입력을 여러 **관점으로 나눠** 검토·재질문하고 마지막에 **통합검수 에이전트**로 모은다.
 
 ```
-                  ┌→ 필드1 에이전트 → 필드1 재질문 에이전트 ┐
-입력 Input ───────┼→ 필드2 에이전트 → 필드2 재질문 에이전트 ┼→ 통합검수 → Output
- (N개 필드/값)     └→ … (필드N까지)              …       ┘  에이전트
+                  ┌→ 관점1 에이전트 → 관점1 재질문 에이전트 ┐
+입력 Input ───────┼→ 관점2 에이전트 → 관점2 재질문 에이전트 ┼→ 통합검수 → Output
+ (텍스트 1덩어리)  └→ … (관점N까지)              …       ┘  에이전트
 ```
 
-- **전부 같은 Agent 노드.** 갈래 구분은 각 노드의 **`fieldId`**(자기 필드만 집중) + 프롬프트·출력 스키마로만.
+- **전부 같은 Agent 노드.** 갈래 구분은 각 노드의 **프롬프트**로만(예: "사고 경위 부분만 보라" vs "피해 내용 부분만 보라").
 - **그래프 모양**: Input outgoing N개(fan-out), 통합검수 incoming N개(fan-in). 둘 다 DAG라 `validate_graph`·`topo_sort`를 그대로 통과 — 실행 엔진 수정 불필요.
 - **실행**: MVP는 순차(노드 하나씩). 갈래가 많으면 느릴 수 있다(병렬은 "도입 미정").
 
@@ -267,7 +276,7 @@ class Run(SQLModel, table=True):            # 1회 실행
     id: int | None = Field(default=None, primary_key=True)
     pipeline_id: int = Field(foreign_key="pipeline.id", index=True)
     status: str = STATUS_RUNNING                  # running | done | error  (⬜ 계획: + "pending")
-    inputs: dict = Field(default_factory=dict, sa_column=Column(JSON))   # {fieldId: value} — 범용
+    inputs: dict = Field(default_factory=dict, sa_column=Column(JSON))   # {"input": "<자유 텍스트>"} — 단순화 v3
     final_result: dict | None = Field(default=None, sa_column=Column(JSON))
     error: str | None = None
     total_tokens: int = 0                         # run 전체 토큰 합 (비용 표시용)
@@ -301,22 +310,20 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 
 | 메서드 | 경로                  | 용도                                                                                                | 상태 |
 | ------ | --------------------- | --------------------------------------------------------------------------------------------------- | ---- |
-| POST   | `/api/runs/start`     | **구조·입력 검증(422) → Run 생성 → executor 백그라운드 시작 → `{run_id}` 즉시 반환.** 바디 `{ pipeline_id, inputs }` | ✅ |
+| POST   | `/api/runs/start`     | **구조 검증(422) → Run 생성 → executor 백그라운드 시작 → `{run_id}` 즉시 반환.** 바디 `{ pipeline_id, inputs }`(`inputs={"input": "..."}`) | ✅ |
 | GET    | `/api/runs/{id}`      | **폴링**: run 상태 + 노드별 최신 상태/출력. **증분**: `?since=<seq>`면 이후 바뀐 노드만 + `cursor`        | ✅ |
 | POST   | `/api/runs/{id}/cancel` | 실행 중 백그라운드 task를 `task.cancel()`. 멱등                                                       | ✅ |
 | GET/POST/PUT/DELETE | `/api/pipelines`(`/{id}`) | Pipeline 목록(요약)/생성/조회/수정/삭제. graph(`toObject()`) 저장·복원. **삭제는 soft delete**(`deleted_at`) | ✅ |
 | GET    | `/api/runs`           | **실행 이력 목록**(`RunSummary[]`, 최신순). `?pipeline_id=`로 필터. Pipeline join으로 `pipeline_name` 포함(soft-deleted 파이프라인 실행도 보존). 로그 목록 화면용 | ✅ |
 | GET    | `/api/runs/{id}/logs` | 과거 run 재생(seq 정렬, 단계별 타임라인)                                                  | ⬜ 보류(상세는 `/api/runs/{id}`로 충분) |
 
-> **구조·입력 계약(✅)**: `start_run` → `_prepare_run`이 **한 세션(=한 트랜잭션)에서** 파이프라인 조회(없으면 404) → **`graph_error(graph)` 구조 검사(422)** → `validate_inputs(graph, inputs)` 입력 검사(422) → Run 생성을 처리한다. 구조 검사를 입력보다 **먼저** 두는 이유: 그래프가 망가지면 `validate_inputs`가 None(검증 스킵)을 돌려주므로, 구조 검사가 그 빈틈의 게이트다. 둘 다 **Run을 만들기 전에** 422로 거부(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단). `graph_error`는 `execute()`가 직접 쓰는 raise 스타일 `validate_graph`를 `validate_inputs`와 같은 '문자열 or None' 모양으로 감싼 HTTP 입구용 어댑터다 — 검증 규칙은 `validate_graph` 한곳에만 있고, `execute()`의 내부 `validate_graph`는 그대로 둔다(§13 워커 자기방어 = 시작 검증은 '추가'지 대체가 아님).
+> **구조 계약(✅)**: `start_run` → `_prepare_run`이 **한 세션(=한 트랜잭션)에서** 파이프라인 조회(없거나 soft-deleted면 404) → **`graph_error(graph)` 구조 검사(422)** → Run 생성을 처리한다. **Run을 만들기 전에** 422로 거부(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단). `graph_error`는 `execute()`가 직접 쓰는 raise 스타일 `validate_graph`를 '문자열 or None' 모양으로 감싼 HTTP 입구용 어댑터다 — 검증 규칙은 `validate_graph` 한곳에만 있고, `execute()`의 내부 `validate_graph`는 그대로 둔다(§13 워커 자기방어 = 시작 검증은 '추가'지 대체가 아님). **입력 검증은 없다** — 입력이 자유 텍스트 한 덩어리라 검증할 타입·필수가 없다(v3에서 `validate_inputs` 제거).
 >
 > **(결정 — 느슨한 저장)** Pipeline CRUD(`POST`/`PUT`)는 그래프를 **검증 없이** 저장한다 — 에디터(Phase 7)에서 노드를 하나씩 놓는 **미완성 초안 저장**을 허용하기 위함. 따라서 구조 게이트는 **`/runs/start`(실행 시점)에 그대로 둔다**. 잘못된 그래프는 *저장은 되지만 실행은 422로 막힌다*. 저장 시점 검증(`graph_error` 재사용)은 에디터의 **'발행(publish)' 단계**가 생길 때 다시 검토한다(현재 ⬜ 보류).
 >
 > **(소프트 삭제)** `DELETE /api/pipelines/{id}`는 행을 지우지 않고 `Pipeline.deleted_at`만 찍는다 → `Run.pipeline_id`(실행 이력) FK가 유지돼 감사 기록이 보존되고 FK 위반 500도 차단된다. 목록·조회·실행(`/runs/start`)은 `deleted_at IS NULL`만 본다.
 >
 > **(실행 이력 목록 ✅ — Phase 7 프론트 선행 백엔드)** `GET /api/runs`는 Pipeline CRUD처럼 프론트(로그 화면)보다 먼저 떼어내 구현했다. `Run`⨝`Pipeline` join으로 `RunSummary`(id·pipeline_id·**pipeline_name**·status·created_at·finished_at·total_tokens·total_cost)를 최신순으로 돌려준다(노드별 상세는 빼고 가볍게 — 상세는 `GET /api/runs/{id}`). `?pipeline_id=`로 한 파이프라인 실행만 거를 수 있다. soft-deleted 파이프라인의 실행도 **이력 보존**을 위해 포함한다(FK가 살아 있어 join 성립). 라우트는 `""`를 `/{run_id}`보다 **먼저** 선언(등록 순서 매칭). 5가지 불변식은 안 건드리는 **읽기 전용 추가**다. `test_api_runs.py`가 검증(목록·필터·join 이름).
->
-> **주의**: `validate_inputs`는 **요청 inputs**만 본다. 실행 시 `build_deps`는 `sampleInputs`를 깔고 inputs로 덮어 병합한다(§7). 즉 *샘플값에만 있는 필수 필드*는 422가 난다 — 프로덕션에선 외부 호출자가 필수값을 직접 보내야 하므로 **올바른(엄격) 동작**. 플레이그라운드에서 샘플값으로도 돌리려면 그 UI를 만들 때 정한다(Phase 7).
 
 ---
 
@@ -325,59 +332,44 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 ### 데이터 통로 — 범용 deps (✅)
 
 ```python
-# agent_factory.py — 질문지 특수화 제거. 엔진은 "입력 필드 모음"만 안다.
+# agent_factory.py — 입력은 자유 텍스트 한 덩어리(단순화 v3). 엔진은 "텍스트 + 상류 출력"만 안다.
 @dataclass
 class NodeDeps:
-    inputs: dict[str, Any]          # {fieldId: value} — 질문지 답변은 이것의 한 종류
-    input_schema: list[dict]        # [{id, label, type, required}] — Input 노드가 소유
-    upstream: dict[str, dict | str] = field(default_factory=dict)  # {nodeLabel: 출력(dict 또는 str)}
-
-field_id = data.get("fieldId")      # build_agent가 노드 설정에서 캡처(없으면 None=전체)
+    input_text: str                                          # 시작 입력(자유 텍스트 한 덩어리)
+    upstream: dict[str, str] = field(default_factory=dict)   # {nodeLabel: 출력 텍스트}
 
 @agent.system_prompt                # 데이터(동적): 자동 주입
 def inject_context(ctx: RunContext[NodeDeps]) -> str:
     d = ctx.deps
-    fields = d.input_schema
-    if field_id:                                  # fieldId 있으면 그 필드 하나만
-        fields = [f for f in fields if f.get("id") == field_id]
-    lines = ["[입력]"]
-    for f in fields:
-        raw = d.inputs.get(f.get("id"), "(미입력)")
-        value = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)  # 숫자/불리언/json 직렬화
-        lines.append(f"- {f.get('label') or f.get('id')}: {value}")
-    if d.upstream:                                # 앞 노드 출력(fan-in이면 여러 개)
+    lines = ["[입력]", d.input_text or "(미입력)"]
+    if d.upstream:                                # 앞 노드 출력(fan-in이면 여러 개, 항상 텍스트)
         lines.append("\n[이전 단계 결과]")
         for label, out in d.upstream.items():
-            lines.append(f"- {label}: {json.dumps(out, ensure_ascii=False)}")
+            lines.append(f"- {label}: {out}")
     return "\n".join(lines)
 # 역할(정적): 우 패널 systemPrompt 는 Agent(system_prompt=...) 로 따로
 ```
 
-### 입력 계약 — schema_from_fields / validate_inputs (✅)
+> **출력 빌드**: `build_agent`는 항상 `output_type=str`로 Agent를 만든다(구조화 출력·`output_validator`·`jsonschema` 없음). 모델 확인은 `defer_model_check=True`로 실행 시점에 미뤄, API 키 없이도 빌드·단위 검증이 된다(TestModel/override, §12).
 
-```python
-# graph.py — inputSchema를 JSON Schema로 변환해 /runs/start에서 검증(§6)
-def schema_from_fields(fields) -> dict:    # [{id,label,type,required}] → {"type":"object","properties":…,"required":…}
-def validate_inputs(graph, inputs) -> str | None:   # 맞으면 None, 어긋나면 사람이 읽을 오류(runs.py가 422로 변환)
-```
+### 입력 계약 — 제거됨 (v3)
 
-타입 표(`_TYPE_TO_JSONSCHEMA`)는 import 시 `_check_type_table()`로 **1회 검증**(요청 경로에서 낭비 제거).
-미지의 입력 타입의 진짜 거부는 `validate_graph`가 `ALLOWED_INPUT_TYPES`로 담당한다.
+입력이 자유 텍스트 한 덩어리라 검증할 타입·필수가 없다 → `schema_from_fields`·`validate_inputs`·입력 타입 표(`_TYPE_TO_JSONSCHEMA`)·`find_input_node`를 모두 삭제했다. `/runs/start`는 **구조 검증(`graph_error`)만** 한다(§6).
 
 ### 그래프 처리 + 실행 루프 (✅)
 
 ```python
 # graph.py — UI 데이터를 그대로 소비하는 순수 함수
-def validate_graph(graph):    # Input 1·Output 1·빈 그래프 거부·입력타입 허용목록·Agent label 고유·Agent model 필수·끊긴 엣지 거부
+def validate_graph(graph):    # Input 1·Output 1·빈 그래프 거부·Agent label 고유·Agent model 필수·끊긴 엣지 거부
 def topo_sort(nodes, edges):  # Kahn. 사이클이면 ValueError
-def gather_upstream_outputs(node, edges, outputs, nodes_by_id):  # 직속 상류 Agent 출력을 {label: out}로
-def build_deps(input_node, inputs):  # inputSchema + (sampleInputs ⊕ inputs) → NodeDeps
+def gather_upstream_outputs(node, edges, outputs, nodes_by_id):  # 직속 상류 Agent 출력(텍스트)을 {label: out}로
+def build_deps(inputs):       # inputs["input"](자유 텍스트) → NodeDeps{input_text}
 
 # executor.py — 단일 seam. emit(node_id, event, data). model_override는 테스트용 TestModel 주입.
 async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dict:
     validate_graph(graph)
     order = topo_sort(graph["nodes"], graph["edges"])
-    deps = build_deps(find_input_node(graph), inputs)   # 범용 입력
+    deps = build_deps(inputs)                           # {"input": 자유 텍스트} → NodeDeps
     outputs = {}
     for node in order:                                  # 위상정렬 순서대로 노드당 1회
         upstream = gather_upstream_outputs(node, graph["edges"], outputs, nodes_by_id)
@@ -400,7 +392,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 ### 신기능을 얹는 방식 (⬜ 계획 — §2의 3가지 메커니즘)
 
 - **Router(Phase 2) — 값 레벨**: `EXCLUDED = object()` 모듈 상수. Router의 `run_node`가 LLM으로 출구(sourceHandle)를 골라, 선택 **안 된** 출구로 나가는 엣지를 `excluded_edges`에 마킹. `gather_upstream_outputs`를 핸들 인지로 바꿔 그 엣지를 건너뛴다. execute 루프는 **"들어오는 엣지가 1개 이상인데 전부 비활성"** 일 때만 그 노드를 `EXCLUDED`+`skipped`로(루트 예외 — indegree 0인 Input은 안 죽음).
-  > 🛑 **3가지 함정(검증이 잡음)**: ① `out is EXCLUDED`를 `out is not None`보다 **먼저** 검사(아니면 `EXCLUDED`가 `inject_context`의 `json.dumps`에서 터짐). ② skip 술어는 "활성 입력 0개"가 아니라 "**incoming ≥1인데 전부 비활성**"(Input 보호). ③ 현재 코드는 `sourceHandle`을 안 읽으므로 "1줄"이 아니라 **생산자 마킹 + 소비자 핸들 인지 + 루트 예외**의 3-파트 변경. `topo_sort`·`validate_graph`는 불변.
+  > 🛑 **3가지 함정(검증이 잡음)**: ① `out is EXCLUDED`를 `out is not None`보다 **먼저** 검사(아니면 `EXCLUDED` 센티넬이 `gather_upstream_outputs`·`inject_context`를 타고 텍스트로 새어 들어감). ② skip 술어는 "활성 입력 0개"가 아니라 "**incoming ≥1인데 전부 비활성**"(Input 보호). ③ 현재 코드는 `sourceHandle`을 안 읽으므로 "1줄"이 아니라 **생산자 마킹 + 소비자 핸들 인지 + 루트 예외**의 3-파트 변경. `topo_sort`·`validate_graph`는 불변.
 - **Subflow(Phase 3) — 실행 전 변환**: `execute` 첫 줄에 `graph = flatten_graph(graph, load_pipeline)` 한 줄. `flatten_graph`(순수 함수)가 Subflow 노드를 자식 nodes/edges로 치환(자식 id에 `{subflowId}/` 접두사) → 결과는 **평범한 단일 DAG**라 topo_sort·폴링·토큰 합산이 그대로 동작(재귀 execute의 emit 접두사·node_id 충돌·메트릭 부재를 회피). `load_pipeline`은 DB 접근이라 **선택 인자**로 주입(seam 순수성). 안전핀: `MAX_SUBFLOW_DEPTH` + 방문 pipelineId 집합(순환 방지).
 - **Loop(Phase 5) — 새 핸들러**: Loop의 `run_node`가 `for i in range(maxIterations): out = await execute(body, …); if satisfies(out, until): break`. **`maxIterations` 필수**(timeout은 노드 1회 상한이지 루프 횟수 상한이 아님). `ModelRetry`(per-agent 게이트)와 혼동 금지.
 - **Tool(Phase 6) — Agent에 attach**: `build_agent`가 `data.tools`의 id를 `TOOL_REGISTRY`에서 찾아 `agent.tool(...)`. 개발자가 레지스트리에 구현, 비개발자는 체크박스로 토글.
@@ -419,7 +411,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 - **클라(폴링)**: `axios`로 ~1초 GET → 변한 노드만 `updateNodeData`. `status`가 `done`/`error`면 멈춤.
 - **(나중) SSE 타이핑**: `emit`만 `asyncio.Queue`+`StreamingResponse`로 교체. 본체·LogEvent·UI 계약 불변.
 
-**프론트 함정 체크리스트** (⬜ Phase 7 전 필독):
+**프론트 함정 체크리스트** (🔵 Phase 7 구현 중 — 아래는 이미 코드에 반영됨, 상세는 [Frontend-Design.md](./Frontend-Design.md)):
 
 - 패키지는 `@xyflow/react`. `import '@xyflow/react/dist/style.css'` **필수**(없으면 노드 안 보임).
 - `nodeTypes`는 **모듈 스코프 상수**(컴포넌트 안에서 만들면 무한 리렌더).
@@ -439,11 +431,11 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
   - `fastapi>=0.136,<1` · `uvicorn>=0.49,<1`
   - `pydantic-ai-slim[openai,anthropic]>=1.106,<2` — v2에서 동작 변경(bare `openai:` 등)이라 상한
   - `sqlmodel>=0.0.38,<0.1` · `python-dotenv>=1.2,<2`
-  - `jsonschema>=4.26,<5` — 출력 스키마 + 입력 계약 검증(§4·§6·§7)
   - `genai-prices>=0.0.56,<1` · `anyio>=4,<5` — 비용계산(metrics)·스레드 오프로드(runs/runlog/main). 직접 import하므로 명시(전엔 pydantic-ai/starlette에 묻어 따라옴)
-  - (dev) `pytest>=8,<9`
+  - ~~`jsonschema`~~ — **v3에서 제거**(출력 스키마·입력 검증이 사라져 코드에서 더는 import하지 않음 → `pyproject.toml`에서도 삭제).
+  - (dev) `pytest>=8,<9` · `httpx>=0.27,<1`(FastAPI TestClient가 내부적으로 사용)
   - `.env`: `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `FRONTEND_ORIGIN` / `RUN_TIMEOUT_SECONDS`(기본 120)
-- **frontend** (⬜ Phase 7): `react@^19` · `@xyflow/react@^12` · `axios` · `react-router-dom@^7` · `tailwindcss@^4`(+`@tailwindcss/vite`) · shadcn. (`@microsoft/fetch-event-source`는 SSE 단계에서만.)
+- **frontend** (🔵 Phase 7): `react@^19` · `@xyflow/react@^12` · `axios` · `react-router-dom@^7` · `tailwindcss@^4`(+`@tailwindcss/vite`) · shadcn(radix-ui·lucide·sonner 등). (`@microsoft/fetch-event-source`는 SSE 단계에서만.)
 
 ---
 
@@ -453,16 +445,19 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 
 | Phase | 내용 | 검증 | 상태 |
 | --- | --- | --- | --- |
-| **0** | **deps 범용화** (NodeDeps→inputs/input_schema, inject_context·build_deps 일반화, fieldId 필터, schemas/runs/run_cli) | `test_executor`·`test_api_runs` 통과 + `run_cli test` 동일 동작 | ✅ |
-| **1** | **입력 계약 검증** (`schema_from_fields`·`validate_inputs`·타입 허용목록 → 422) | 잘못된 타입·필수 누락이 422로 거부 | ✅ |
+| **0** | **deps 범용화** (질문지 전용 deps → 범용 입력; v3에서 텍스트 한 덩어리로 더 단순화) | `test_executor`·`test_api_runs` 통과 + `run_cli test` 동일 동작 | ✅ |
+| **1** | ~~**입력 계약 검증** (`schema_from_fields`·`validate_inputs`·타입 허용목록 → 422)~~ | — | ⛔ v3에서 제거 |
+| **v3** | **텍스트 단순화** (입력·출력 전부 str, `inputSchema`·`outputSchema`·`fieldId`·입력 타입 삭제) | `pytest` 38개 통과 + 프론트 `tsc`/`build`/`eslint` 통과 | ✅ |
 | **2** | **라우터** (EXCLUDED + excluded_edges + 핸들 인지 gather + 루트 예외 술어) | 한 출구만 실행, 하류 skipped, **Input 안 죽음** | ⬜ |
 | **3** | **서브플로우** (`flatten_graph` + execute `load_pipeline` 인자 + depth/cycle 가드 + `/pipelines/{id}/io`) | 부모-자식이 단일 DAG로 펼쳐져 실행, 순환 ValueError | ⬜ |
 | **4** | **프로덕션** (Run에 `graph_snapshot`/`pending`[Alembic 1회] + `app/worker.py` 단일 워커 + 내부 API 키) | enqueue된 pending을 워커가 done으로 마감 | ⬜ |
 | **5** | **루프** (Loop 노드 + 경계 while + maxIterations + until 미정의 동작 명시) | until 충족/maxIterations 도달로 종료(무한 없음) | ⬜ |
 | **6** | **도구** (`TOOL_REGISTRY` + build_agent attach + delegation 시 usage 합산) | 도구 호출이 토큰에 집계 | ⬜ |
-| **7** | **프론트 에디터** (커스텀 노드 + 폼 스키마 빌더 + Subflow 팔레트 DnD + isValidConnection + ~~Pipeline CRUD~~[API ✅ §6] + LogsPage) | 비개발자가 직접 조립·편집·실행 | ⬜ |
+| **7** | **프론트 에디터** (커스텀 노드 + 캔버스 + 속성 패널[label·model·프롬프트] + 실행 플레이그라운드 + 로그 화면 + isValidConnection) | 비개발자가 직접 조립·편집·실행 | 🔵 |
 
-> **백엔드 선행 후보 → ✅ 완료**: Phase 7의 일부인 **Pipeline CRUD API(`/api/pipelines`)** 를 프론트보다 먼저 백엔드만으로 떼어내 구현했다(§6). `test_api_pipelines.py`가 API로 직접 검증한다(전엔 Pipeline 행을 직접 삽입했었다). 남은 Phase 7은 이 API를 쓰는 **프론트 에디터**다.
+> **백엔드 선행 후보 → ✅ 완료**: Phase 7의 일부인 **Pipeline CRUD API(`/api/pipelines`)** 와 **실행 이력 목록 API(`GET /api/runs`)** 를 프론트보다 먼저 백엔드만으로 떼어내 구현했다(§6). 남은 Phase 7은 이 API들을 쓰는 **프론트 에디터**이고, **MVP(목록·에디터·캔버스·노드 3종·속성 패널·플레이그라운드·로그 화면)까지 도달**했다 — 검증 가드·토스트, 잔여 다듬기는 [Frontend-Design.md](./Frontend-Design.md) 참조.
+
+> **⚠️ 동기화 메모**: [Frontend-Design.md](./Frontend-Design.md) §5·§8 일부는 아직 v2 모델(`inputSchema`·`outputSchema`·`fieldId`·입력 타입 빌더)을 설명한다 — **프론트 코드는 이미 v3로 단순화됨**(텍스트 박스 1개·`label·model·프롬프트`만). 그 문서는 별도로 동기화 필요(Simplification-Proposal §7).
 
 ### 도입 미정 (필요성 확인 후) 🟡
 
@@ -475,7 +470,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 
 - **단일 사용자·인증 없음**(MVP). 다중 사용자는 `User` 테이블 + Pipeline `owner_id`(나중).
 - **SQLite**로 시작. 동시성이 커지면 SQLModel로 Postgres 전환 용이(§13).
-- **입력 타입 5종으로 시작**(`text`/`paragraph`/`number`/`boolean`/`json`). `file`·`select`는 `_TYPE_TO_JSONSCHEMA`에 **한 줄 추가**로 확장(DB 변경 없음).
+- **입력은 자유 텍스트 한 덩어리**(v3). 입력 타입(`text`/`number`/…)·입력 양식(칸) 개념을 제거 → 입력을 둘로 나눠야 할 워크플로우가 정말 생기면 칸 개념을 도로 얹는다(엔진 seam 불변, Simplification-Proposal §4).
 - **단일 워커로 시작**(프로덕션). 다중 워커 동시성(`SKIP LOCKED`·멱등키)은 디버깅이 어려워 실제 부하 확인 후로 미룸(§13).
 - **데스크톱 전제**. 태블릿이면 팔레트 DnD를 Pointer Events로 재설계 필요(§8).
 - **타입드 와이어링 미채택**: 노드 출력↔입력 스키마 강제 일치는 안 한다. `execute`는 포트 타입을 안 보고 label로만 키잉 → 연결 검증은 프론트 `isValidConnection`(UI 가드, Phase 7)에서만. (부록 C)
@@ -489,13 +484,13 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 ## 12. 검증 방법 (end-to-end)
 
 1. **백엔드 기동**: `cd backend && uvicorn app.main:app --reload`. `/docs` 라우트 + 시작 시 `dev.db`·3테이블·WAL 생성 확인.
-2. **단위/통합**: `pytest` (현재 **54개 통과**). 핵심: `build_deps`(샘플⊕실행 입력), `validate_inputs`(타입·필수 거부), `gather_upstream`(label 집계), Pipeline CRUD(`api_pipelines`: 저장↔복원·부분수정·null graph·soft delete), 실행 이력 목록(`api_runs`: `GET /api/runs` join·필터), end-to-end(`run_cli`의 SAMPLE_GRAPH).
-3. **눈으로 확인**: `python -m app.run_cli test` → Input→Agent→Output이 `running→done`으로 흐르고 `final_result`(재질문 dict) 출력(API 키 없이 TestModel).
-4. **입력 계약**: `/runs/start`에 *number 자리에 글자* / *필수 누락* 입력 → **422 거부** 확인.
-5. **실행(폴링)**: 얇은 답변으로 Run → ~1초 폴링으로 노드 `running→done`, 출력이 스키마 검증 통과, `final_result`가 합리적.
+2. **단위/통합**: `pytest` (현재 **38개 통과**). 핵심: `build_deps`(inputs["input"] 텍스트 추출), `gather_upstream`(label 집계), `validate_graph`(Input/Output 개수·label 고유·model 필수·끊긴 엣지), Pipeline CRUD(`api_pipelines`: 저장↔복원·부분수정·null graph·soft delete), 실행 이력 목록(`api_runs`: `GET /api/runs` join·필터), end-to-end(`run_cli`의 SAMPLE_GRAPH).
+3. **눈으로 확인**: `python -m app.run_cli test` → Input→Agent→Output이 `running→done`으로 흐르고 `final_result`(재질문 텍스트) 출력(API 키 없이 TestModel).
+4. **구조 계약**: `/runs/start`에 구조가 깨진 그래프(Input 2개·사이클·Agent model 누락 등) → **422 거부** 확인.
+5. **실행(폴링)**: 얇은 답변 텍스트로 Run → ~1초 폴링으로 노드 `running→done`, 출력이 텍스트로 채워지고 `final_result`가 합리적.
 6. **취소·타임아웃**: 실행 중 `cancel` → `error` 마감 / 타임아웃 초과 → `error` 마감.
 
-> API 키 없이 검증하려면 `TestModel`(정상 더미). output_validator 실패→`ModelRetry` 경로는 일부러 틀린 출력을 내는 `FunctionModel`로 검증(`test_agent_factory`).
+> API 키 없이 검증하려면 `TestModel`(정상 더미)을 끼운다 — `test_agent_factory`는 `agent.override(model=TestModel())`로 **모든 Agent 출력이 순수 텍스트(str)** 임을 확인하고, `test_executor`는 `model_override`로 end-to-end를 검증한다.
 
 ---
 
@@ -531,12 +526,12 @@ worker: execute(graph_snapshot, inputs, emit→DB)   ← 같은 seam, 같은 마
 
 ## 부록 A. 참고 자료 (공식문서 — 구현 전 확인)
 
-- Pydantic AI: https://ai.pydantic.dev/ (Agent, `StructuredDict`, `output_validator`, deps, `@agent.tool`, agent delegation, output functions, durable_execution)
+- Pydantic AI: https://ai.pydantic.dev/ (Agent, `output_type=str`(기본값), deps, `@agent.system_prompt`, `defer_model_check`; `@agent.tool`·agent delegation은 Phase 6. `StructuredDict`·`output_validator`는 **v3에서 미사용** — Phase 2·6 재도입 후보)
 - pydantic-graph: https://ai.pydantic.dev/graph/ (미사용. 부록 C 참조)
 - React Flow v12: https://reactflow.dev/ (custom nodes, sub-flows, multiple handles, `isValidConnection`, `updateNodeData`, `toObject`)
 - FastAPI SSE: `StreamingResponse(media_type="text/event-stream")`, `sse-starlette`
 - SQLModel: https://sqlmodel.tiangolo.com/ (JSON 컬럼 = `Field(sa_column=Column(JSON))`)
-- jsonschema: https://python-jsonschema.readthedocs.io/ (`validate(data, schema)`)
+- jsonschema: ~~https://python-jsonschema.readthedocs.io/~~ — **v3에서 제거**(출력 스키마·입력 검증이 사라져 의존성에서도 삭제)
 - 경쟁 제품 패턴(설계 근거): n8n·Dify·Rivet·Langflow (Sub-workflow·IF/Switch·Loop·control-flow-excluded)
 
 ## 부록 B. 용어 설명 (입문자용)
@@ -546,10 +541,10 @@ worker: execute(graph_snapshot, inputs, emit→DB)   ← 같은 seam, 같은 마
 | **DAG** | 화살표가 한 방향이고 되돌아오는 고리가 없는 그래프. 우리 파이프라인의 모양 |
 | **위상정렬 / Kahn** | 화살표 순서를 어기지 않게 노드를 일렬로 세우는 것. Kahn은 대표 알고리즘 |
 | **seam(이음새)** | 나중에 통째로 갈아끼우려고 만든 "교체 지점". 여기선 `execute()` |
-| **deps / `deps_type`** | Agent에 넘기는 의존성(입력·상류 출력). `NodeDeps`에 담아 주입 |
-| **inputSchema** | Input 노드가 소유하는 **입력 양식**(`[{id,label,type,required}]`). 질문지는 그 한 인스턴스 |
-| **StructuredDict** | JSON 스키마를 붙인 dict 출력 타입. 형태를 알려주지만 **스스로 검증은 안 함** |
-| **output_validator** | Agent 출력 검사 함수. 우리는 `jsonschema`로 검사, 실패 시 `ModelRetry` |
+| **deps / `deps_type`** | Agent에 넘기는 의존성(입력 텍스트·상류 출력). `NodeDeps`에 담아 주입 |
+| **input_text** | Input 노드가 deps로 넘기는 **자유 텍스트 한 덩어리**(실행 입력 `{"input": "..."}`). 질문지도 이 텍스트의 한 인스턴스 (v3 — 옛 `inputSchema` 대체) |
+| **`output_type=str`** | Agent 출력은 **항상 순수 텍스트**(pydantic-ai 기본값). v3에서 출력을 이걸로 통일 |
+| **StructuredDict / output_validator** | (v2 개념·**v3 미사용**) JSON 스키마 dict 출력 + 검증 함수. 라우터·도구 단계에서 "그 노드에만" 재도입 후보 |
 | **EXCLUDED**(계획) | Router가 선택 안 한 가지를 하류로 가지치기하는 특별한 값(sentinel) |
 | **flatten**(계획) | Subflow를 실행 직전 자식 노드들로 펼쳐 단일 DAG로 만드는 변환 |
 | **fan-out / fan-in** | 한 노드에서 갈래로 갈라짐 / 여러 갈래가 한 노드로 합쳐짐 |

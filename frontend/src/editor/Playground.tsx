@@ -141,7 +141,7 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
               <Textarea
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="실행할 입력을 적어주세요. 항목이 여러 개면 '사고 일시 → 작년쯤'처럼 라벨을 달아도 됩니다."
+                placeholder="실행할 입력을 적어주세요."
                 rows={6}
               />
             </Field>
