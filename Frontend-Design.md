@@ -6,7 +6,7 @@
 
 | 항목      | 내용                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1~6단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종·팔레트 DnD/연결·속성 패널·저장/불러오기)는 구현 완료**(§2·§4~§8·§7-5·§10-1; 정적 게이트 통과, 6단계 브라우저 E2E는 사용자 확인 권장). 다음은 **7단계(실행+폴링+RunView — 핵심 MVP)**. 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
+| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1~7단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종·팔레트 DnD/연결·속성 패널·저장/불러오기·실행+폴링+RunView)는 구현 완료**(§2·§4~§10-1; 정적 게이트 통과, 6·7단계 브라우저 E2E는 사용자 확인 권장). **7단계 핵심 MVP 도달** — 실행 서랍은 **"플레이그라운드"**(§9 구현 메모 참조). 다음은 **8단계(검증 가드+토스트)·10단계(로그 화면)**. 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
 | 작성일    | 2026-06-06                                                           |
 | 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 빈 Vite 스캐폴드 |
 | 핵심 원칙 | **shadcn 최대 활용 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** |
@@ -193,8 +193,8 @@ frontend/src/
 └─ editor/
    ├─ Palette.tsx            # 좌: 드래그 가능한 노드 목록(§7-1)
    ├─ Canvas.tsx             # 중: <ReactFlow> + onDrop/onConnect(§7-2)
-   ├─ Toolbar.tsx            # 상단: 저장/실행/뒤로(§7-5)
-   ├─ RunDrawer.tsx          # 실행 서랍: 입력폼 + <RunView/>(§9)
+   ├─ Toolbar.tsx            # 상단: 저장/실행(플레이그라운드)/뒤로(§7-5)
+   ├─ Playground.tsx         # ✅7단계 — 실행 서랍("플레이그라운드"): 입력폼 + 실행/취소 + <RunView/>(§9). (설계 초안의 RunDrawer)
    ├─ nodeTypes.ts           # ⚠ 모듈 스코프 상수(§13) — { input, agent, output }
    ├─ nodes/                 # 캔버스에 그려지는 커스텀 노드(§7-3)
    │  ├─ InputNode.tsx
@@ -453,7 +453,7 @@ const router = createBrowserRouter([{
 
 - **이름**(shadcn Input, inline 편집) + **설명**(선택).
 - **저장**: `/editor/new`면 `POST`(생성 후 `/editor/{새 id}`로 이동), 기존이면 `PUT`. 저장 시 `toObject()` → `status`/`output` 제거 → 전송. 성공/실패는 **Sonner 토스트**.
-- **실행(Run)**: RunDrawer 열기(§9).
+- **실행(Run)**: Playground(실행 서랍) 열기(§9).
 - **뒤로**: 목록(`/`)으로.
 
 ### 결정 D3 — 저장: 수동 버튼 vs 자동 저장
@@ -521,7 +521,7 @@ const router = createBrowserRouter([{
 
 ---
 
-## 9. 실행(Run) UX — RunDrawer + 폴링 + RunView
+## 9. 실행(Run) UX — Playground(실행 서랍) + 폴링 + RunView
 
 shadcn **Sheet**(오른쪽 서랍)로 구현. 캔버스는 그대로 보이게(노드가 빛나는 걸 봐야 하므로 서랍은 화면 일부만 덮음).
 
@@ -583,9 +583,16 @@ export function useRunPolling(
 }
 ```
 
-> 캔버스 반영은 호출부(RunDrawer)가 `onDelta`로 넘긴다: `useRunPolling(runId, (nodes) => Object.entries(nodes).forEach(([id, st]) => updateNodeData(id, st)))`. 콜백이 받는 `nodes`는 **이번 틱에 바뀐 노드만**이라 자연히 "변한 노드만 갱신"이 된다(전체 `setNodes` 금지 — §13). 상세 페이지는 `onDelta`를 안 넘겨 **결과만** 본다.
+> 캔버스 반영은 호출부(Playground)가 `onDelta`로 넘긴다. 콜백이 받는 `nodes`는 **이번 틱에 바뀐 노드만**이라 자연히 "변한 노드만 갱신"이 된다. ⚠ **구현은 `updateNodeData` 대신 EditorPage의 함수형 `setNodes`(`applyGlow`)** — `updateNodeData`는 `onNodesChange`(replace)를 호출해 그래프를 dirty로 만들기 때문(위 구현 메모). 함수형 set이 '변한 노드만' 패치하므로 §13의 "스냅샷 통째 교체 금지"도 지킨다. 상세 페이지는 `onDelta`를 안 넘겨 **결과만** 본다.
 
 > **(나중) SSE 업그레이드** — Architecture대로, 타이핑 효과가 필요해지면 이 훅의 내부(폴링)만 SSE로 교체한다. 화면·계약은 그대로.
+
+> ✅ **구현 메모(7단계 — 설계와 달라진 점)**:
+> - **이름**: `RunDrawer` → **`Playground`**(버튼·제목 "플레이그라운드"). 실행 로직 이름(`run`/`runId`/`useRunPolling`/`RunView`/`api.startRun`)은 백엔드 "run"과 1:1이라 유지.
+> - **비모달 서랍**: Sheet를 `modal={false}` + `showOverlay={false}`(shadcn `sheet.tsx`에 `showOverlay` prop 추가)로 둬 **캔버스가 흐려지지 않고** 노드 glow를 옆에서 본다. 바깥 클릭으론 안 닫힘(`onInteractOutside` preventDefault), **실행 중엔 닫기 차단**(`handleOpenChange`가 `running`이면 무시 + X 숨김).
+> - **glow는 `updateNodeData`가 아니라 함수형 `setNodes`(`applyGlow`, EditorPage 소유)**: `updateNodeData`는 controlled 모드에서 `onNodesChange`(replace)를 호출해 그래프를 dirty로 만든다(실행만 해도 이탈 경고) → 함수형 set은 이를 안 거쳐 dirty 없이 '변한 노드만' 패치. 서랍 닫을 때 `clearGlow()`로 status/output을 비워 **편집 모드에선 뱃지가 사라진다**(뱃지는 실행 관련 상태가 있을 때만). 실행 중엔 노드 status에서 파생한 `displayEdges`로 **모든 엣지에 `animated`**(데이터 흐름 표시).
+> - **폴링 에러 처리**: `tick`을 `try/catch/finally`로 — 실패 시 무한 재시도를 멈추고 `run`을 `error`로 마감(첫 틱 실패로 null이어도 `running`이 풀려 서랍이 닫힘) + `inflight` 가드로 중복 요청 방지 + 같은 `run_id`일 때만 이전 nodes 병합.
+> - **공유/단순화**: 상태 뱃지 라벨·색은 `constants.ts`의 **`RUN_STATUS_META`**로 추출해 `NodeShell`·`RunView`가 공유. 입력 칸 컨트롤은 모듈 스코프 **`FieldControl`** 컴포넌트(remount 함정 회피). `coerceInputs`는 `lib/utils.ts`(평평한 `{values,errors}`).
 
 ---
 
@@ -665,7 +672,7 @@ export function useRunPolling(
 - [ ] 드롭 위치는 `screenToFlowPosition(clientX, clientY)`.
 - [ ] 노드 안 `<input>/<textarea>`엔 `className="nodrag"`(MVP는 입력칸을 우 패널로 몰아 회피).
 - [ ] **노드 타입 narrowing은 `is` 가드로**(5단계 학습): `Node`의 `type`이 선택적(`type?`)이라 `switch(node.type)`·인라인 `n.type==='agent' && n.data...`가 일부 TS(에디터 내장 버전 등)에서 union을 못 좁힌다 → `nodeTypes.ts`의 `isInputNode`/`isAgentNode`/`isOutputNode`(`n is X`) 가드 사용(단언이라 모든 버전·도구에서 동작). 검증 결과 객체도 태그 유니온 대신 평평한 `{value, error}`로 두면 호출부 narrowing이 아예 불필요.
-- [ ] 폴링 반영은 `onDelta` 콜백이 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌(`run.nodes` 누적은 훅 내부, §9).
+- [x] 폴링 반영은 `onDelta` 콜백이 받은 **변한 노드만** 패치 — 스냅샷 통째 교체 ❌. ✅구현: `updateNodeData`(=`onNodesChange` 호출→dirty 유발) 대신 **함수형 `setNodes`(`applyGlow`)**로 dirty 없이 패치(`run.nodes` 누적은 훅 내부, §9).
 - [ ] 저장(`toObject()`) 전에 런타임 필드(`status`/`output`) 제거(§5-2).
 - [ ] **데스크톱 전제** — 팔레트 DnD는 HTML Drag&Drop이라 태블릿/터치 미지원.
 - [ ] (향후 Router) 한 노드에 source 핸들 여러 개 → 각 핸들 **고유 id** 필수 + 동적이면 `useUpdateNodeInternals`.
@@ -685,7 +692,7 @@ export function useRunPolling(
 | 4 | **팔레트 DnD + 연결** — `Palette` 드래그→드롭, `onConnect`, `isValidConnection` | Agent를 드롭하고 Input→Agent→Output 연결됨 |
 | 5 | **속성 패널** — `PropertyPanel` + Input/Agent/Output 폼(`updateNodeData`) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 |
 | 6 | **저장/불러오기** — Toolbar 저장(POST/PUT) + 에디터 loader(GET) | 저장 후 새로고침해도 그래프가 복원됨 |
-| 7 | **실행 + 폴링** — `RunDrawer` + `useRunPolling` + `RunView` | 입력 넣고 실행→노드가 `running→done`으로 빛나고 final_result 표시 |
+| 7 | **실행 + 폴링** — `Playground` + `useRunPolling` + `RunView` | 입력 넣고 실행→노드가 `running→done`으로 빛나고 final_result 표시 ✅ |
 | 8 | **검증 가드 + 토스트** — 실행 전 점검 + 422 메시지 표시 + Sonner | 잘못된 그래프/입력에 친절한 안내가 뜸 |
 | 9 | ✅ **백엔드 `GET /api/runs`** — `RunSummary` 스키마 + `list_runs` 핸들러 + 테스트(§5-5) | **완료** — `test_api_runs.py` 3개 통과(전체 54개) |
 | 10 | **로그 화면** — `LogsPage`(`/runs`, loader) + `RunDetailPage`(`/runs/:runId`, `RunView` 재사용) | 목록에서 행 클릭→실행 상세가 전체화면으로 보임 |
@@ -733,7 +740,7 @@ export function useRunPolling(
 | `editor/nodes/*` | 캔버스에 그려지는 노드(상태 뱃지·핸들) |
 | `editor/panels/*` | 우 속성 패널 폼(`updateNodeData`) |
 | `editor/Toolbar.tsx` | 이름·저장·실행·뒤로 |
-| `editor/RunDrawer.tsx` | 입력폼 + 실행/취소 + `<RunView/>` |
+| `editor/Playground.tsx` | 실행 서랍("플레이그라운드"): 입력폼 + 실행/취소 + `<RunView/>` |
 
 ## 부록 B. 결정 요약 (모두 ✅확정)
 

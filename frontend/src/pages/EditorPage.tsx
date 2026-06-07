@@ -22,7 +22,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { createNode } from "@/lib/constants";
-import type { PipelineResponse } from "@/lib/types";
+import type { NodeState, PipelineResponse } from "@/lib/types";
 import Canvas from "@/editor/Canvas";
 import Palette from "@/editor/Palette";
 import Toolbar from "@/editor/Toolbar";
@@ -75,6 +75,37 @@ function Editor({ loaded, pipelineId }: EditorProps) {
   const clearDirty = useCallback(() => {
     dirty.current = false;
   }, []);
+  const isDirty = useCallback(() => dirty.current, []);
+
+  // 실행 글로우(7단계) — 폴링이 받은 '변한 노드만' status/output을 노드 data에 반영한다.
+  // ⚠ updateNodeData 대신 '함수형 setNodes'를 쓴다: 함수형 set은 onNodesChange를 거치지 않아
+  //   글로우가 그래프를 dirty로 만들지 않는다(실행만 했는데 이탈 경고가 뜨던 문제 제거).
+  //   data에는 화면이 쓰는 status/output만 병합(tokens 등은 RunView가 run.nodes에서 읽으므로 노드엔 안 넣음).
+  // status/output은 세 노드 data 모두에 있는 선택 필드라 병합이 안전 — union 스프레드라 AppNode 단언이 필요하다.
+  const applyGlow = useCallback(
+    (delta: Record<string, NodeState>) =>
+      setNodes((nds) =>
+        nds.map((n): AppNode => {
+          const st = delta[n.id];
+          return st
+            ? ({ ...n, data: { ...n.data, status: st.status, output: st.output } } as AppNode)
+            : n;
+        }),
+      ),
+    [setNodes],
+  );
+  // 실행 글로우 청소 — 실행 시작 직전(이전 잔상)·서랍 닫을 때(편집 모드 복귀) 호출. 뱃지가 사라진다.
+  const clearGlow = useCallback(
+    () =>
+      setNodes((nds) =>
+        nds.map((n): AppNode =>
+          n.data.status === undefined && n.data.output === undefined
+            ? n
+            : ({ ...n, data: { ...n.data, status: undefined, output: undefined } } as AppNode),
+        ),
+      ),
+    [setNodes],
+  );
 
   // 이탈 경고(결정 D3) — 변경이 있는 채 '앱 내 다른 화면'으로 이동하면 가로챈다.
   // ⚠ useBlocker는 새로고침/탭 닫기는 못 막는다(클라이언트 이동만) — 의도적으로 범위 밖(원칙 ③).
@@ -85,6 +116,11 @@ function Editor({ loaded, pipelineId }: EditorProps) {
 
   // 팔레트가 쓰는 '존재하는 타입 집합' — 멤버십만 넘겨 위치 변경과 분리(원칙 ②).
   const takenTypes = new Set(nodes.map((n) => n.type));
+
+  // 실행 중 '데이터 흐름' 애니메이션 — 실행 중이면(노드 하나라도 running) 모든 엣지를 animated로.
+  // ⚠ 별도 state 없이 노드 status에서 파생(글로우가 끝나면 자동으로 멈춘다). 저장 시엔 strip된다(utils).
+  const anyRunning = nodes.some((n) => n.data.status === "running");
+  const displayEdges = anyRunning ? edges.map((e) => ({ ...e, animated: true })) : edges;
 
   // 변경 통지를 끼운 핸들러 — 선택('select')·측정('dimensions')은 편집이 아니라 제외,
   // 그 외(이동·추가·삭제·패널 수정[replace])만 '변경됨'으로 본다.
@@ -131,6 +167,9 @@ function Editor({ loaded, pipelineId }: EditorProps) {
           initialDescription={loaded?.description ?? ""}
           markDirty={markDirty}
           clearDirty={clearDirty}
+          isDirty={isDirty}
+          applyGlow={applyGlow}
+          clearGlow={clearGlow}
         />
 
         {/* 본문 3분할: 팔레트(좌) / 캔버스(중) / 속성 패널(우). */}
@@ -140,7 +179,7 @@ function Editor({ loaded, pipelineId }: EditorProps) {
           <main className="relative min-w-0 flex-1">
             <Canvas
               nodes={nodes}
-              edges={edges}
+              edges={displayEdges}
               onNodesChange={handleNodesChange}
               onEdgesChange={handleEdgesChange}
               setNodes={setNodes}

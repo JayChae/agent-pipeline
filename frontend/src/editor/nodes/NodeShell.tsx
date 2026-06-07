@@ -5,6 +5,7 @@ import { Handle, Position } from "@xyflow/react";
 
 import type { NodeStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { RUN_STATUS_META } from "@/lib/constants";
 import {
   Card,
   CardHeader,
@@ -14,17 +15,10 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-// 노드 상태 → 뱃지 표현. NodeStatus엔 "idle"이 없으므로(런타임 폴링 값이라 평소엔 비어 있음)
-// status가 undefined면 idle로 폴백한다. 색은 @theme의 status 토큰(bg-status-*)을 그대로 쓴다.
-const STATUS_META = {
-  idle: { label: "대기", className: "bg-muted text-steel" },
-  running: { label: "실행중", className: "bg-status-running text-white animate-pulse" },
-  done: { label: "완료", className: "bg-status-done text-teal-deep" }, // 밝은 초록 → 글자는 어둡게
-  error: { label: "오류", className: "bg-status-error text-white" },
-} as const;
-
-function StatusBadge({ status }: { status?: NodeStatus }) {
-  const meta = STATUS_META[status ?? "idle"];
+// 노드 상태 → 뱃지. 라벨·색은 RUN_STATUS_META(constants)를 RunView와 공유한다.
+// ⚠ 뱃지는 '실행 관련 상태'(running/done/error)가 있을 때만 보인다 — 편집 중(status 없음)엔 안 보인다.
+function StatusBadge({ status }: { status: NodeStatus }) {
+  const meta = RUN_STATUS_META[status];
   return <Badge className={cn(meta.className)}>{meta.label}</Badge>;
 }
 
@@ -73,9 +67,11 @@ export default function NodeShell({
           {icon}
           <span className="truncate">{title}</span>
         </CardTitle>
-        <CardAction>
-          <StatusBadge status={status} />
-        </CardAction>
+        {status && (
+          <CardAction>
+            <StatusBadge status={status} />
+          </CardAction>
+        )}
       </CardHeader>
 
       {children && <CardContent className="text-xs text-steel">{children}</CardContent>}

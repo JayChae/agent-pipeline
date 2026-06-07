@@ -4,6 +4,7 @@ import { LogInIcon, BotIcon, LogOutIcon, type LucideIcon } from "lucide-react";
 
 import type {
   InputType,
+  NodeStatus,
   NodeType,
   InputNodeData,
   AgentNodeData,
@@ -11,6 +12,14 @@ import type {
 } from "@/lib/types";
 import type { AppNode } from "@/editor/nodeTypes";
 import { newId } from "@/lib/utils";
+
+// 실행 상태(running/done/error) → 뱃지 라벨·색(@theme의 status 토큰). 한 곳에 둬서
+// 캔버스 노드 뱃지(NodeShell)와 실행 결과(RunView)가 같은 라벨·색을 공유한다(§9·§12).
+export const RUN_STATUS_META: Record<NodeStatus, { label: string; className: string }> = {
+  running: { label: "실행 중", className: "bg-status-running text-white animate-pulse" },
+  done: { label: "완료", className: "bg-status-done text-teal-deep" }, // 밝은 초록 → 글자는 어둡게
+  error: { label: "오류", className: "bg-status-error text-white" },
+};
 
 // 에이전트 모델 선택지(AgentPanel Select용 — §5-4).
 // ⚠ agent_factory 규칙: bare "openai:"는 거부 → "openai-chat:"/"anthropic:"만.

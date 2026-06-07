@@ -4,14 +4,15 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useReactFlow } from "@xyflow/react";
-import { ArrowLeftIcon, PlayIcon, SaveIcon } from "lucide-react";
+import { ArrowLeftIcon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as api from "@/lib/api";
 import { stripRuntimeFields, toMessage } from "@/lib/utils";
-import type { ReactFlowGraph } from "@/lib/types";
+import type { NodeState, ReactFlowGraph } from "@/lib/types";
+import Playground from "./Playground";
 import type { AppNode } from "./nodeTypes";
 
 type ToolbarProps = {
@@ -20,6 +21,9 @@ type ToolbarProps = {
   initialDescription: string;
   markDirty: () => void; // 이름/설명을 고치면 '변경됨' 표시(이탈 경고용)
   clearDirty: () => void; // 저장 성공 시 '변경 없음'으로 — 우리 리다이렉트가 막히지 않게
+  isDirty: () => boolean; // Playground가 '저장 안 됨'이면 실행을 막도록(7단계)
+  applyGlow: (delta: Record<string, NodeState>) => void; // 폴링 델타를 캔버스에 반영(7단계)
+  clearGlow: () => void; // 실행 글로우/뱃지 청소(7단계)
 };
 
 export default function Toolbar({
@@ -28,6 +32,9 @@ export default function Toolbar({
   initialDescription,
   markDirty,
   clearDirty,
+  isDirty,
+  applyGlow,
+  clearGlow,
 }: ToolbarProps) {
   // 이름/설명은 여기서만 편집·저장하므로 로컬 상태로 둔다(props로 1회 seed — 부모 remount 시 갱신).
   const [name, setName] = useState(initialName);
@@ -96,10 +103,13 @@ export default function Toolbar({
         />
       </div>
 
-      {/* 오른쪽: 실행은 7단계에서 연결(지금은 비활성 placeholder) + 저장. */}
-      <Button variant="secondary" size="sm" disabled title="다음 단계에서 연결됩니다">
-        <PlayIcon /> 실행
-      </Button>
+      {/* 오른쪽: 플레이그라운드(실행 서랍) + 저장. */}
+      <Playground
+        pipelineId={pipelineId}
+        isDirty={isDirty}
+        applyGlow={applyGlow}
+        clearGlow={clearGlow}
+      />
       <Button size="sm" onClick={handleSave} disabled={saving}>
         <SaveIcon /> 저장
       </Button>

@@ -23,7 +23,7 @@
 | **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ✅ |
 | **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ✅ |
 | **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ✅ |
-| **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ⬜ |
+| **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ✅ (정적 통과·브라우저 E2E 사용자 확인 권장) |
 | **8** | 검증 가드 + 토스트 | 잘못된 그래프/입력에 친절한 안내가 뜸 | ⬜ |
 | **9** | (백엔드) `GET /api/runs` | `test_api_runs.py` 3개 통과 | ✅ **완료** |
 | **10** | 로그 화면 (목록 + 상세) | 목록에서 행 클릭→실행 상세가 전체화면으로 보임 | ⬜ |
@@ -52,7 +52,7 @@
 - [x] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
 - [x] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
 - [x] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피 — 노드 본체엔 입력칸 0개) — 3·5단계
-- [ ] 폴링 반영은 `onDelta`가 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌ — 7단계
+- [x] 폴링 반영은 `onDelta`가 받은 **변한 노드만** 패치(`applyGlow`) — 함수형 `setNodes`로(스냅샷 통째 교체 ❌·`onNodesChange` 안 거쳐 dirty 없음) — 7단계
 - [x] 저장(`toObject()`) 전에 런타임 필드(`status`/`output` + 노드 레벨 `selected`/`dragging`) 제거 — 6단계 (`stripRuntimeFields`)
 - [ ] **데스크톱 전제** — 팔레트 DnD는 HTML Drag&Drop이라 태블릿/터치 미지원
 
@@ -169,15 +169,25 @@
 
 *[Frontend-Design.md §9](./Frontend-Design.md)*
 
-- **할 일**: Run 서랍에서 입력을 넣고 실행하면, 노드가 실시간으로 빛나고(폴링) 결과가 표시된다. **결과 렌더는 `RunView` 한 컴포넌트로**(Drawer·상세 페이지 공유).
+- **할 일**: **플레이그라운드**(Run 서랍)에서 입력을 넣고 실행하면, 노드가 실시간으로 빛나고(폴링) 결과가 표시된다. **결과 렌더는 `RunView` 한 컴포넌트로**(Drawer·상세 페이지 공유).
 - **방법**:
-  - [ ] **`lib/useRunPolling.ts`** — ⚠ **프로젝트의 유일한** `useEffect`/`setInterval`([§9 코드](./Frontend-Design.md)). `?since=cursor` 증분 폴링, 받은 cursor를 다음 since로, 델타를 내부에서 **누적**해 `run.nodes`를 항상 전체로 유지, `status`가 `done`/`error`면 정지.
-  - [ ] **`run/RunView.tsx`** — 상태·`total_tokens`·`total_cost`·노드별 결과·`final_result`. ⚠ `final_result`는 **status로 분기**해 읽는다([§5-2](./Frontend-Design.md)): `done`→`{라벨:결과}`(Output 직속 상류 Agent만, 값은 dict 또는 문자열) / `error`→`{partial, failed_node}`.
-  - [ ] **`editor/RunDrawer.tsx`** — shadcn **Sheet**(캔버스가 보이게 일부만 덮음). ① **입력 폼**(Input 노드 `inputSchema`로 자동 생성, 샘플값 미리 채움) ② **실행/취소 버튼** ③ `<RunView/>`.
-  - [ ] **`coerceInputs(schema, raw)`**(`lib/utils.ts`) — ⚠ HTML 입력은 전부 문자열 → `start` 직전 타입 변환(`number`→`Number()`, `boolean`→그대로, `json`→`JSON.parse()`(실패 시 안내 후 전송 막기), `text`/`paragraph`→그대로). 안 하면 백엔드 422([§9-①](./Frontend-Design.md)).
-  - [ ] **실행** — `POST /api/runs/start { pipeline_id, inputs }`. 저장 안 된 새 파이프라인이면 "먼저 저장하세요" 안내. **캔버스 glow**: `onDelta`가 받은 **변한 노드만** `updateNodeData`(전체 `setNodes` ❌ — §0).
-  - [ ] **취소** — `POST /api/runs/{id}/cancel`. ⚠ 즉시 안 바뀜 → 폴링으로 `status==="error"`(사유 "실행이 취소되었습니다.") 마감을 확인([§9-5](./Frontend-Design.md)).
-- **검증**: 입력을 넣고 실행하면 노드가 `running→done`(또는 `error`)으로 **빛나고**, 완료 시 `final_result`가 표시된다. → **1차 use case "얇은 답변 → 재질문 목록 생성"이 end-to-end로 돌면 핵심 MVP 완료.**
+  - [x] **`lib/useRunPolling.ts`** — ⚠ **프로젝트의 유일한** `useEffect`/`setInterval`([§9 코드](./Frontend-Design.md)). `?since=cursor` 증분 폴링, 받은 cursor를 다음 since로, 델타를 내부에서 **누적**해 `run.nodes`를 항상 전체로 유지, `status`가 `done`/`error`면 정지.
+  - [x] **`run/RunView.tsx`** — 상태·`total_tokens`·`total_cost`·노드별 결과·`final_result`. ⚠ `final_result`는 **status로 분기**해 읽는다([§5-2](./Frontend-Design.md)): `done`→`{라벨:결과}`(Output 직속 상류 Agent만, 값은 dict 또는 문자열) / `error`→`{partial, failed_node}`.
+  - [x] **`editor/Playground.tsx`** — shadcn **Sheet**(**비모달** — 캔버스가 흐려지지 않고 그대로 보임). ① **입력 폼**(Input 노드 `inputSchema`로 자동 생성, 샘플값 미리 채움) ② **실행/취소 버튼** ③ `<RunView/>`. (버튼·제목은 "플레이그라운드".)
+  - [x] **`coerceInputs(schema, raw)`**(`lib/utils.ts`) — ⚠ HTML 입력은 전부 문자열 → `start` 직전 타입 변환(`number`→`Number()`, `boolean`→그대로, `json`→`JSON.parse()`(실패 시 안내 후 전송 막기), `text`/`paragraph`→그대로). 안 하면 백엔드 422([§9-①](./Frontend-Design.md)).
+  - [x] **실행** — `POST /api/runs/start { pipeline_id, inputs }`. 저장 안 된 새 파이프라인이면 "먼저 저장하세요" 안내. **캔버스 glow**: `onDelta`가 받은 **변한 노드만** 함수형 `setNodes`(`applyGlow`)로 반영(`updateNodeData`는 dirty를 유발해 안 씀 — §0).
+  - [x] **취소** — `POST /api/runs/{id}/cancel`. ⚠ 즉시 안 바뀜 → 폴링으로 `status==="error"`(사유 "실행이 취소되었습니다.") 마감을 확인([§9-5](./Frontend-Design.md)).
+- **검증**: 입력을 넣고 실행하면 노드가 `running→done`(또는 `error`)으로 **빛나고**, 완료 시 `final_result`가 표시된다. → **1차 use case "얇은 답변 → 재질문 목록 생성"이 end-to-end로 돌면 핵심 MVP 완료.** ✅ `tsc -b`+`vite build`+`eslint` 통과. ⚠ **브라우저 E2E(실제 실행→glow→결과)는 백엔드 기동 후 사용자 확인 권장**(헤드리스로는 폴링·glow 흐름을 끝까지 못 봄).
+
+> ✅ **구현 메모(7단계 — 설계와 달라진 점)**: ⓐ **샘플값 편집 UI 보류**(사용자 확정) — 실행 폼은 `inputSchema`로만 자동 생성하고 `sampleInputs`가 있으면 prefill만. ⓑ **미저장 시 실행 차단**(사용자 확정) — 백엔드는 `pipeline_id`로 *저장된* 그래프를 실행하므로, `pipelineId===null`이거나 `isDirty()`면 "먼저 저장하세요" 토스트 후 실행을 막는다. ⓒ ⚠ **Playground는 `Toolbar` 안**(Provider 안)에 두고, **`runId`+`useRunPolling`은 Sheet *바깥*(컴포넌트 최상위)**에 둔다 — shadcn Sheet(radix Dialog)는 닫히면 내용이 unmount돼 폴링이 끊기기 때문. 서랍 열림과 무관히 Toolbar는 마운트 유지. ⓔ **`RunView({ run, nodeLabels? })`** — 노드별 결과를 `node_id`(UUID) 대신 라벨로 보여주려 선택적 `nodeLabels` 추가(에디터는 `getNodes()`로 매핑 전달, 10단계 상세 페이지는 라벨 없으면 id 폴백). 최종 결과(done)는 백엔드가 이미 라벨 키로 집계. ⓕ `coerceInputs`는 평평한 `{values, errors}`(§13 태그 유니온 회피) — number/json 파싱 오류만 잡고 required는 8단계+백엔드 422가 맡는다.
+>
+> ✅ **피드백 반영(사용자 5건)**: ⑴ **실행 중 서랍 닫기 차단** — `handleOpenChange`가 `running`이면 닫기를 무시(취소하거나 끝나야 닫힘). X 버튼도 실행 중엔 숨김(`showCloseButton={!running}`). ⑵ **캔버스가 흐려지던 문제** — Sheet를 **`modal={false}` + `showOverlay={false}`**(sheet.tsx에 prop 추가)로 바꿔 캔버스가 그대로 밝게 보이고, `onInteractOutside` preventDefault로 캔버스를 클릭해도 안 닫힌다. ⑶·⑷ **뱃지는 실행 중에만** — `NodeShell`은 `status`가 있을 때만 뱃지 렌더(상시 "대기" 뱃지 제거), 서랍을 닫으면 `clearGlow()`로 status/output을 비워 편집 모드에선 뱃지가 사라진다. ⑸ **실행 중 연결선 데이터 흐름 애니메이션** — `EditorPage`가 노드 status에서 파생한 `displayEdges`로, 실행 중이면(노드 하나라도 `running`) **모든 엣지**에 `animated`(별도 state 없음·끝나면 자동 정지). ⓖ ⚠ **글로우를 `updateNodeData`→`함수형 setNodes`로 변경** — 함수형 set은 `onNodesChange`를 거치지 않아 글로우가 그래프를 dirty로 만들지 않는다(이전 `runActive` ref 트릭 불필요·제거, dirty 오탐 근본 해결). 저장 시 엣지 `animated`도 `stripRuntimeFields`가 제거.
+>
+> ✅ **이름 변경**: `RunDrawer` → **`Playground`**(파일·컴포넌트·버튼/제목). 실행 로직 이름(`run`/`runId`/`useRunPolling`/`RunView`/`api.startRun`)은 백엔드 "run" 개념과 1:1이라 유지 — 플레이그라운드는 그 실행을 시작·관찰하는 **UI 표면**.
+>
+> ✅ **코드리뷰 반영(`/code-review`)**: ⚠ **폴링 에러 처리** — `useRunPolling`의 `tick`을 `try/catch/finally`로 감싸 ① 실패 시 `clearInterval`로 **무한 재시도를 멈추고** `run`을 `status:"error"`(사유 포함)로 마감(첫 틱 실패로 `run`이 null이어도 `run_id`를 채워 `running`이 풀려 **서랍이 닫힌다**) ② `inflight` 플래그로 응답이 1초보다 느릴 때 **중복 요청 방지** ③ `prev.run_id === data.run_id`(같은 run)일 때만 이전 nodes 병합(재실행 시 옛 실행의 유령 노드 방지).
+>
+> ✅ **정리 반영(`/simplify`)**: ⓗ 상태 뱃지 라벨·색 `STATUS_META`를 **`lib/constants.ts`의 `RUN_STATUS_META`로 추출** → `NodeShell`·`RunView`가 공유(중복 제거). ⓘ 입력 칸 타입별 컨트롤을 **모듈 스코프 `FieldControl` 컴포넌트**로(삼항 체인 제거 + Playground 안에서 정의 시 remount→포커스 튐 함정 회피, props로 `value`/`onChange`). ⓙ `RunView`의 토큰·소요시간을 `[...].filter(Boolean).join(" · ")`로 단순화. ⓚ `Playground`의 `schema`·`nodeLabels`는 서랍이 `open`일 때만 계산(닫힌 동안 매 렌더 노드 순회 방지).
 
 ---
 
@@ -213,7 +223,7 @@
 - **방법**:
   - [ ] **`pages/LogsPage.tsx`** — loader=`listRuns`(필요 시 `?pipeline_id=`). shadcn **Table**(파이프라인명·상태 뱃지·시작시각·소요(끝-시작)·토큰·비용). 시각은 `formatUtc()`(§5-1). 행 클릭→`/runs/:runId`. 빈 상태 안내([§10-2](./Frontend-Design.md)).
   - [ ] **`pages/RunDetailPage.tsx`** — loader=`getRun`(since 없이 전체) → `<RunView/>`를 **전체화면**으로 재사용. ⚠ 아직 `running`인 run을 열었다면 그때만 `useRunPolling(runId)` 재사용(`onDelta` 없이 → glow만 빠지고 결과는 정상 — [§9](./Frontend-Design.md)).
-  - [ ] **에디터 연결** — Toolbar에 "이 파이프라인 실행 기록" → `/runs?pipeline_id={현재 id}`. RunDrawer 안 "전체화면으로 보기" → `/runs/:runId`.
+  - [ ] **에디터 연결** — Toolbar에 "이 파이프라인 실행 기록" → `/runs?pipeline_id={현재 id}`. Playground(실행 서랍) 안 "전체화면으로 보기" → `/runs/:runId`.
 - **검증**: `/runs` 목록에서 행을 클릭하면 실행 상세가 전체화면으로 보인다(끝난 실행을 URL로 다시 열기 가능).
 
 ---
