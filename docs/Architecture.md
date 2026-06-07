@@ -164,11 +164,6 @@ agent-system/
 │     │   ├─ nodes/         #   Input · Agent · Output · NodeShell(공통 껍데기)
 │     │   └─ panels/        #   Property · Input · Agent · Output (label·model·프롬프트만)
 │     └─ components/ui/     # shadcn 컴포넌트
-├─ Architecture.md          # ← 이 문서 (백엔드 설계 of record)
-├─ Frontend-Design.md       # 프론트 에디터(Phase 7) 설계
-├─ Redesign-Proposal.md     # v2 재설계 제안·결정 기록(근거)
-├─ Simplification-Proposal.md  # v3 텍스트 단순화 결정·구현 기록(근거)
-└─ TODO.md                  # 개발 순서 체크리스트
 ```
 
 레이어별 책임:
