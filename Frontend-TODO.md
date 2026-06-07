@@ -26,7 +26,7 @@
 | **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ✅ (정적 통과·브라우저 E2E 사용자 확인 권장) |
 | **8** | 검증 가드 + 토스트 | 잘못된 그래프/입력에 친절한 안내가 뜸 | ✅ (정적 통과·브라우저 E2E 사용자 확인 권장) |
 | **9** | (백엔드) `GET /api/runs` | `test_api_runs.py` 3개 통과 | ✅ **완료** |
-| **10** | 로그 화면 (목록 + 상세) | 목록에서 행 클릭→실행 상세가 전체화면으로 보임 | ⬜ |
+| **10** | 로그 화면 (목록 + 상세) | 목록에서 행 클릭→실행 상세가 전체화면으로 보임 | ✅ (정적 통과·브라우저 E2E 사용자 확인 권장) |
 
 > **핵심 MVP 지점**: 1차 검증 use case는 **6~7단계** 후 "얇은 답변 → 재질문 목록 생성"을 end-to-end로 확인하는 것입니다([Frontend-Design.md §14](./Frontend-Design.md)). 거기까지가 진짜 MVP, 8·10은 다듬기·이력 화면입니다.
 
@@ -223,10 +223,14 @@
 
 - **할 일**: 실행 이력 목록(`/runs`)과 한 실행 상세(`/runs/:runId`)를 붙인다. 상세는 **7단계의 `RunView`를 재사용**(중복 0).
 - **방법**:
-  - [ ] **`pages/LogsPage.tsx`** — loader=`listRuns`(필요 시 `?pipeline_id=`). shadcn **Table**(파이프라인명·상태 뱃지·시작시각·소요(끝-시작)·토큰·비용). 시각은 `formatUtc()`(§5-1). 행 클릭→`/runs/:runId`. 빈 상태 안내([§10-2](./Frontend-Design.md)).
-  - [ ] **`pages/RunDetailPage.tsx`** — loader=`getRun`(since 없이 전체) → `<RunView/>`를 **전체화면**으로 재사용. ⚠ 아직 `running`인 run을 열었다면 그때만 `useRunPolling(runId)` 재사용(`onDelta` 없이 → glow만 빠지고 결과는 정상 — [§9](./Frontend-Design.md)).
-  - [ ] **에디터 연결** — Toolbar에 "이 파이프라인 실행 기록" → `/runs?pipeline_id={현재 id}`. Playground(실행 서랍) 안 "전체화면으로 보기" → `/runs/:runId`.
-- **검증**: `/runs` 목록에서 행을 클릭하면 실행 상세가 전체화면으로 보인다(끝난 실행을 URL로 다시 열기 가능).
+  - [x] **`pages/LogsPage.tsx`** — loader=`listRuns`(필요 시 `?pipeline_id=`). shadcn **Table**(파이프라인명·상태 뱃지·시작시각·소요(끝-시작)·토큰·비용). 시각은 `formatUtc()`(§5-1). 행 클릭→`/runs/:runId`. 빈 상태 안내([§10-2](./Frontend-Design.md)).
+  - [x] **`pages/RunDetailPage.tsx`** — loader=`getRun`(since 없이 전체) → `<RunView/>`를 **전체화면**으로 재사용. ⚠ 아직 `running`인 run을 열었다면 그때만 `useRunPolling(runId)` 재사용(`onDelta` 없이 → glow만 빠지고 결과는 정상 — [§9](./Frontend-Design.md)).
+  - [x] **에디터 연결** — Toolbar에 "이 파이프라인 실행 기록" → `/runs?pipeline_id={현재 id}`. Playground(실행 서랍) 안 "전체화면으로 보기" → `/runs/:runId`.
+- **검증**: `/runs` 목록에서 행을 클릭하면 실행 상세가 전체화면으로 보인다(끝난 실행을 URL로 다시 열기 가능). ✅ `tsc -b`+`vite build`+`eslint` 통과. ⚠ **브라우저 E2E(실행 기록 표·행 클릭→상세·URL 재방문)는 백엔드 기동 후 사용자 확인 권장**.
+
+> ✅ **후속 보완(로그 상세 — 이름 박제 + 입력값 노출)**: 상세 화면의 "노드별 결과"가 UUID로 보이고 입력값이 안 보이던 문제 해결. ⚠ **현재 그래프로 번역하지 않는다**(로그=과거 기록인데 그 사이 이름 변경·노드 삭제가 일어나면 옛 실행을 왜곡) → **실행 '그 순간'의 이름을 그 실행의 이벤트에 박제**한다. (백엔드) `graph.py`에 `node_label`(data.label > 타입기본값 > id) + `NODE_TYPE_LABELS`, `executor.py`가 모든 노드 이벤트에 `label`을 실어 보냄(`emit_state` 래퍼), `schemas.py` `NodeState`+`label`·`RunStatusResponse`+`inputs`, `runs.py get_run`이 `run.inputs`를 응답에 포함. (프론트) `types.ts` 동기화, `RunView`가 노드 이름을 `node.label ?? nodeLabels ?? id`로 표시 + 맨 위 "입력" 블록(`run.inputs`). DB 변경 0(이벤트 `data`는 JSON·`inputs`는 기존 컬럼). ⚠ **이 보완 전에 끝난 옛 실행은 라벨이 기록돼 있지 않아 계속 id로 보인다**(새 실행부터 이름 표시). 백엔드 테스트 38개 통과.
+>
+> ✅ **구현 메모(10단계 — 설계와 달라진 점)**: ⓐ **shadcn `Table` 신규 설치**(유일한 미설치 부품) — 목록을 카드가 아닌 표로(파이프라인명·상태·시작·소요·토큰·비용). ⓑ **소요시간 헬퍼 `formatDuration`(`lib/utils.ts`)** 추가 — 끝-시작(둘 다 naive UTC). `formatUtc`의 "Z 붙이기"를 모듈 내부 `toUtc`로 빼 **둘이 공유**(중복 0). `finished_at`이 null(실행 중)·음수(클럭 스큐)·파싱 불가면 "—". ⓒ **`runsLoader`가 `?pipeline_id=` 읽기**(`lib/routeData.ts`) — 경로 `:id`가 아닌 '쿼리'라 잘못된 값은 404 대신 **전체로 폴백**(`numericParam` 안 씀). ⓓ **행 클릭 이동은 `useNavigate`+`onClick`/Enter/`role="link"`/`tabIndex`** — `<tr>`을 `<Link>`로 깔끔히 감쌀 수 없어 onClick 관용구(접근성 포함). ⓔ **상세는 `RunView` 그대로 재사용** — 초기값은 loader(`getRun`)·404는 ErrorPage가 처리, `running`일 때만 `useRunPolling(initial.status==="running" ? run_id : null)`로 폴링(`live ?? initial`). 새 `useEffect` 0(원칙 ③ 유지). `nodeLabels`는 안 넘김 → 노드 id 폴백(캔버스가 없어 라벨 출처 없음, 설계대로). ⓕ **빈 상태 2분기** — `?pipeline_id=` 필터인데 0건이면 "전체 로그 보기" 탈출구. ⓖ **에디터 링크 2개** — Toolbar "실행 기록"(`pipelineId!==null`일 때만)·Playground "전체화면으로 보기"(`runId!==null`일 때만). ⓗ `router.tsx`의 `/runs`·`/runs/:runId`를 `Placeholder`→실제 페이지로 교체(미사용 `Placeholder` import 제거 — `components/Placeholder.tsx` 파일은 그대로 둠).
 
 ---
 

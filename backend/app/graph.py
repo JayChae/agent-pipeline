@@ -14,6 +14,21 @@ from app.agent_factory import NodeDeps
 # 노드 타입 문자열을 한곳에서 정의(오타로 조용히 안 맞는 일 방지).
 INPUT, AGENT, OUTPUT = "input", "agent", "output"
 
+# 노드 타입의 기본 표시 이름 — Input/Output 노드는 보통 data.label이 없어, 로그(실행 기록)에서
+# UUID 대신 보여줄 사람이 읽을 이름의 폴백이다(Agent는 자기 data.label을 쓴다).
+NODE_TYPE_LABELS = {INPUT: "입력", OUTPUT: "결과"}
+
+
+def node_label(node: dict) -> str:
+    """실행 기록에 박제할 노드의 표시 이름 — data.label > 타입 기본값 > id 순으로 고른다.
+
+    실행하는 '그 순간'의 이름을 이벤트에 함께 적어, 나중에 그래프가 바뀌어도(이름 변경·노드 삭제·
+    파이프라인 삭제) 그 실행의 이름이 그대로 유지되게 한다. 로그는 과거 기록이므로 현재 그래프로
+    번역하지 않는다(번역하면 옛 실행을 '지금'의 이름으로 왜곡하게 됨).
+    """
+    data = node.get("data") or {}
+    return data.get("label") or NODE_TYPE_LABELS.get(node["type"]) or node["id"]
+
 # 입력은 자유 텍스트 한 덩어리로 통일했다(단순화 v3 — Simplification-Proposal.md).
 # 그래서 입력 양식(inputSchema)·타입 검증이 없다 — build_deps가 이 키 하나만 읽는다.
 # 실행 입력의 약속된 키 — 프론트(Playground)가 쓰고 build_deps가 읽는 양면 계약(프론트 constants.ts RUNTIME_INPUT_KEY와 값이 일치해야 함).

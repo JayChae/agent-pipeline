@@ -40,8 +40,10 @@ def test_execute_end_to_end_in_memory_emit():
     assert "재질문생성" in final_result
     assert isinstance(final_result["재질문생성"], str)   # 출력은 항상 순수 텍스트(단순화 v3)
 
-    # 노드 시작에 running 행이 있다.
-    assert ("ag", EVENT_NODE_STATUS, {"status": STATUS_RUNNING}) in events
+    # 노드 시작에 running 행이 있고, 실행 당시의 표시 이름(label)이 함께 박제된다(로그 상세가 UUID 대신 보여줌).
+    assert ("ag", EVENT_NODE_STATUS, {"label": "재질문생성", "status": STATUS_RUNNING}) in events
+    # Input 노드는 data.label이 없어 타입 기본값("입력")으로 박제된다(NODE_TYPE_LABELS 폴백).
+    assert ("in", EVENT_NODE_STATUS, {"label": "입력", "status": STATUS_RUNNING}) in events
 
     # Agent 종료 done 행의 data에 요약지표 5종이 모두 있다(§5 검증 기준).
     done = next(d for (nid, ev, d) in events if nid == "ag" and ev == EVENT_DONE)

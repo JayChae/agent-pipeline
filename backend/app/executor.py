@@ -17,6 +17,7 @@ from app.graph import (
     build_deps,
     find_output_node,
     gather_upstream_outputs,
+    node_label,
     topo_sort,
     validate_graph,
 )
@@ -62,7 +63,9 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout:
             # (사용자 문구는 transport-agnostic한 executor가 아니라 호출자(runs.py)가 소유.)
             e.partial_outputs = outputs
             e.failed_node = node["id"]
-            await asyncio.shield(emit(node["id"], EVENT_ERROR, {"status": STATUS_ERROR}))
+            await asyncio.shield(
+                emit(node["id"], EVENT_ERROR, {"status": STATUS_ERROR, "label": node_label(node)})
+            )
             raise
         except Exception as e:
             # 중간 노드 실패 → 지금까지의 출력을 보존하고(부분 결과) 어디서 멈췄는지 남긴다.
@@ -71,7 +74,11 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout:
             # status를 함께 실어 done과 모양을 통일. 메시지가 비면(TimeoutError 등) 타입명으로 폴백.
             # emit도 shield — 마감 직전 취소가 끼어도 이 노드의 error 행이 유실되지 않게.
             await asyncio.shield(
-                emit(node["id"], EVENT_ERROR, {"status": STATUS_ERROR, "message": str(e) or type(e).__name__})
+                emit(node["id"], EVENT_ERROR, {
+                    "status": STATUS_ERROR,
+                    "label": node_label(node),
+                    "message": str(e) or type(e).__name__,
+                })
             )
             raise  # 파이프라인 중단 — 호출자(A4)가 부분결과+error로 Run을 마감한다.
 
@@ -86,15 +93,22 @@ async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, 
     - Agent: build_agent로 범용 Agent를 만들어 1회 실행(agent.run) + 요약지표 기록.
     """
     nid, ntype = node["id"], node["type"]
-    await emit(nid, EVENT_NODE_STATUS, {"status": STATUS_RUNNING})
+    # 실행 '그 순간'의 표시 이름을 모든 이벤트에 함께 박제한다 → 로그가 그래프 변경과 무관히
+    # 자기 이름을 갖는다(node_label). 매 emit에 label을 끼우는 얇은 래퍼로 호출부를 단순하게.
+    label = node_label(node)
+
+    async def emit_state(event: str, data: dict) -> None:
+        await emit(nid, event, {"label": label, **data})
+
+    await emit_state(EVENT_NODE_STATUS, {"status": STATUS_RUNNING})
 
     if ntype == INPUT:
-        await emit(nid, EVENT_NODE_STATUS, {"status": STATUS_DONE, "output": None})
+        await emit_state(EVENT_NODE_STATUS, {"status": STATUS_DONE, "output": None})
         return None
 
     if ntype == OUTPUT:
         result = dict(upstream)  # 상류 Agent 출력들을 label 키로 모은 집계
-        await emit(nid, EVENT_NODE_STATUS, {"status": STATUS_DONE, "output": result})
+        await emit_state(EVENT_NODE_STATUS, {"status": STATUS_DONE, "output": result})
         return result
 
     if ntype == AGENT:
@@ -113,7 +127,7 @@ async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, 
 
         metrics = compute_metrics(result, node["data"]["model"], duration_ms)
         # status:done을 함께 실어 폴링이 "노드별 최신 status"를 모든 노드에서 동일하게 읽게 한다.
-        await emit(nid, EVENT_DONE, {"status": STATUS_DONE, "output": result.output, **metrics})
+        await emit_state(EVENT_DONE, {"status": STATUS_DONE, "output": result.output, **metrics})
         return result.output
 
     raise ValueError(f"알 수 없는 노드 타입: {ntype!r}")

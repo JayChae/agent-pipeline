@@ -12,14 +12,24 @@ export function cn(...inputs: ClassValue[]) {
 export const newId = () =>
   crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
-// 백엔드 시각은 보통 타임존 없는 UTC(예 "2026-06-06T00:00:00")라 그대로 new Date()에 넣으면
-// 로컬 시각으로 오해한다 → 오프셋/Z가 없을 때만 "Z"를 붙여 UTC로 해석한 뒤 한국 로캘로 표시(§5-1).
-// null·빈값·파싱 불가 값은 "—"로 보여준다(로그 화면의 finished_at은 null일 수 있다 — types.ts).
+// 백엔드 시각은 보통 타임존 없는 UTC(예 "2026-06-06T00:00:00") → 그대로 new Date()에 넣으면
+// 로컬 시각으로 오해한다. 오프셋/Z가 없을 때만 "Z"를 붙여 UTC로 해석한다(formatUtc·formatDuration 공용).
+const toUtc = (s: string) => (/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s : s + "Z")
+
+// UTC 시각을 한국 로캘로 표시(§5-1). null·빈값·파싱 불가 값은 "—"(로그 화면의 finished_at은 null일 수 있다 — types.ts).
 export function formatUtc(s: string | null | undefined): string {
   if (!s) return "—"
-  const hasZone = /[zZ]$|[+-]\d\d:?\d\d$/.test(s) // 이미 Z나 +09:00 같은 오프셋이 있는가
-  const d = new Date(hasZone ? s : s + "Z")
+  const d = new Date(toUtc(s))
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("ko-KR")
+}
+
+// 소요시간 — 끝-시작(둘 다 naive UTC). 끝이 없거나(실행 중·미종료) 음수(클럭 스큐)·파싱 불가면 "—".
+export function formatDuration(start: string | null | undefined, end: string | null | undefined): string {
+  if (!start || !end) return "—"
+  const ms = new Date(toUtc(end)).getTime() - new Date(toUtc(start)).getTime()
+  if (Number.isNaN(ms) || ms < 0) return "—"
+  const sec = Math.round(ms / 1000)
+  return sec < 60 ? `${sec}초` : `${Math.floor(sec / 60)}분 ${sec % 60}초`
 }
 
 // v3에서 제거된 옛 설계 필드 — 옛 파이프라인을 다시 저장할 때 함께 지워, 죽은 키가 JSON에 남지 않게 한다.

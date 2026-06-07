@@ -32,6 +32,7 @@ class NodeState(BaseModel):
     status="skipped", Phase 6 도구 관련 키)는 프론트에 보이도록 여기에도 필드를 같이 추가할 것."""
 
     status: str                       # running | done | error
+    label: str | None = None          # 실행 당시의 표시 이름(node_label) — 로그 상세가 UUID 대신 보여준다
     output: Any | None = None
     tokens: int | None = None
     cost: float | None = None
@@ -45,6 +46,7 @@ class RunStatusResponse(BaseModel):
 
     run_id: int
     status: str                       # running | done | error
+    inputs: dict[str, Any]            # 이 실행에 넣은 입력({"input": "<자유 텍스트>"}) — 상세에서 '입력'으로 보여준다
     final_result: dict | None = None
     error: str | None = None
     total_tokens: int

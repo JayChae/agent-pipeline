@@ -20,7 +20,14 @@ export const pipelinesLoader = () => api.listPipelines();
 export const pipelineLoader = ({ params }: LoaderFunctionArgs) =>
   api.getPipeline(numericParam(params.pipelineId));
 
-export const runsLoader = () => api.listRuns();
+// ?pipeline_id=<숫자>가 있으면 그 파이프라인 실행만, 없거나 숫자가 아니면 전체(딥링크 전용 — 현재 UI엔 진입 링크 없음).
+// ⚠ 빈 문자열("")은 Number("")===0이라 listRuns(0)로 새기 쉽다 → pid가 falsy(없음/빈값)면 NaN으로 두고 전체 폴백.
+// (경로 :id가 아니라 '쿼리'라 잘못돼도 404 대신 관대하게 폴백 — numericParam 안 씀.)
+export const runsLoader = ({ request }: LoaderFunctionArgs) => {
+  const pid = new URL(request.url).searchParams.get("pipeline_id");
+  const n = pid ? Number(pid) : NaN;
+  return api.listRuns(Number.isNaN(n) ? undefined : n);
+};
 
 export const runLoader = ({ params }: LoaderFunctionArgs) =>
   api.getRun(numericParam(params.runId));

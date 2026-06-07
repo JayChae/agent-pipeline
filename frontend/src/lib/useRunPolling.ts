@@ -34,8 +34,14 @@ export function useRunPolling(
         // 델타를 누적해 run.nodes를 '항상 전체'로 유지(외부 누적 state 없이 여기 한 곳뿐 — 원칙 ②).
         // ⚠ 같은 run일 때만 이전 nodes를 병합한다 — runId가 바뀐 직후 첫 틱이 옛 실행 노드를 물려받지 않게.
         setRun((prev) => {
-          const sameRun = prev?.run_id === data.run_id;
-          return { ...data, nodes: { ...(sameRun ? prev.nodes : {}), ...data.nodes } };
+          // 같은 run의 누적분만 물려받는다(runId가 다르면 null → ...undefined=빈 병합 → 옛 실행 잔상 없음).
+          const base = prev?.run_id === data.run_id ? prev : null;
+          // nodes는 증분 델타를, inputs는 전체 로드(since<0)에서만 온 값을 누적분 위에 덮어쓴다(둘 다 항상 전체 유지).
+          return {
+            ...data,
+            inputs: { ...base?.inputs, ...data.inputs },
+            nodes: { ...base?.nodes, ...data.nodes },
+          };
         });
         if (data.status === "done" || data.status === "error") clearInterval(timer); // 종료면 정지
       } catch {
@@ -48,6 +54,7 @@ export function useRunPolling(
           return {
             run_id: id,
             status: "error",
+            inputs: same ? prev.inputs : {},
             final_result: null,
             error: "실행 상태를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
             total_tokens: same ? prev.total_tokens : 0,

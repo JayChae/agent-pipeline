@@ -7,7 +7,8 @@ import { createBrowserRouter } from "react-router-dom";
 import ErrorPage from "@/pages/ErrorPage";
 import PipelinesPage from "@/pages/PipelinesPage";
 import EditorPage from "@/pages/EditorPage";
-import Placeholder from "@/components/Placeholder";
+import LogsPage from "@/pages/LogsPage";
+import RunDetailPage from "@/pages/RunDetailPage";
 import {
   pipelinesLoader,
   pipelineLoader,
@@ -37,12 +38,12 @@ export const router = createBrowserRouter([
       },
       {
         path: "/runs",
-        element: <Placeholder title="로그" />,
+        element: <LogsPage />,
         loader: runsLoader,
       },
       {
         path: "/runs/:runId",
-        element: <Placeholder title="실행 상세" />,
+        element: <RunDetailPage />,
         loader: runLoader,
       },
     ],

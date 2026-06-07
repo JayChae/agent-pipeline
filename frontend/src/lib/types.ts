@@ -55,6 +55,7 @@ export type NodeStatus = "running" | "done" | "error"; // 노드 1개의 상태
 
 export interface NodeState {
   status: NodeStatus;
+  label?: string; // 실행 당시의 표시 이름(node_label) — 로그 상세가 UUID 대신 보여준다. 옛 실행엔 없을 수 있음
   output?: unknown; // done일 때만(Agent=텍스트str, Output=집계dict, Input=null)
   tokens?: number;
   cost?: number;
@@ -76,6 +77,7 @@ export interface RunFailureResult {
 export interface RunStatusResponse {
   run_id: number;
   status: RunStatus;
+  inputs: Record<string, unknown>; // 이 실행에 넣은 입력({input: "<자유 텍스트>"}) — RunView가 '입력'으로 보여준다
   final_result: RunSuccessResult | RunFailureResult | null; // status로 분기해 읽는다
   error: string | null;
   total_tokens: number;

@@ -245,6 +245,9 @@ def get_run(run_id: int, since: int = -1) -> RunStatusResponse:
     return RunStatusResponse(
         run_id=run.id,
         status=run.status,
+        # inputs는 실행 내내 안 바뀌므로 '전체 로드'(첫 폴링·since<0)에서만 싣는다 — 증분 틱마다
+        # 같은 블롭을 재전송하지 않게(프론트 useRunPolling이 틱 사이에 inputs를 유지한다).
+        inputs=run.inputs if since < 0 else {},
         final_result=run.final_result,
         error=run.error,
         total_tokens=run.total_tokens,

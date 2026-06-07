@@ -2,11 +2,13 @@
 // 삭제는 router.tsx의 action이 처리한다(fetcher로 호출만) → 이 파일에 useEffect가 0개다(원칙 ③).
 import { useState } from "react";
 import { useLoaderData, useFetcher, Link } from "react-router-dom";
-import { PlusIcon, MoreVerticalIcon, Trash2Icon } from "lucide-react";
+import { MoreVerticalIcon, Trash2Icon } from "lucide-react";
 
 import type { PipelineSummary } from "@/lib/types";
 import { formatUtc } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import PageHeader from "@/components/PageHeader";
+import NewPipelineButton from "@/components/NewPipelineButton";
 import {
   Card,
   CardHeader,
@@ -38,16 +40,12 @@ export default function PipelinesPage() {
 
   return (
     <div className="min-h-svh bg-surface">
-      {/* 상단 헤더 띠 — 제품 정체성(teal-deep, DESIGN.md hero-band 톤) */}
-      <header className="flex items-center justify-between gap-4 bg-teal-deep px-6 py-4">
-        <h1 className="font-heading text-xl font-semibold text-white">파이프라인</h1>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="secondary">
-            <Link to="/runs">로그</Link>
-          </Button>
-          <NewPipelineButton />
-        </div>
-      </header>
+      <PageHeader title="파이프라인">
+        <Button asChild variant="secondary">
+          <Link to="/runs">로그</Link>
+        </Button>
+        <NewPipelineButton />
+      </PageHeader>
 
       <main className="p-6">
         {pipelines.length === 0 ? (
@@ -61,17 +59,6 @@ export default function PipelinesPage() {
         )}
       </main>
     </div>
-  );
-}
-
-// "+ 새 파이프라인" CTA — 헤더와 빈 상태 두 곳에서 같이 쓴다(중복 제거).
-function NewPipelineButton() {
-  return (
-    <Button asChild>
-      <Link to="/editor/new">
-        <PlusIcon /> 새 파이프라인
-      </Link>
-    </Button>
   );
 }
 

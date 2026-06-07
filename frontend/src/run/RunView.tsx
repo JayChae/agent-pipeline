@@ -21,15 +21,21 @@ function ValueBlock({ value }: { value: unknown }) {
 export default function RunView({
   run,
   nodeLabels,
+  showInputs = false, // 입력값 블록을 보여줄지 — 상세 페이지만 켠다(에디터 플레이그라운드는 입력 textarea가 따로 있어 중복 방지).
 }: {
   run: RunStatusResponse | null;
   nodeLabels?: Record<string, string>;
+  showInputs?: boolean;
 }) {
   if (!run) {
     return <p className="text-sm text-steel">아직 실행하지 않았습니다.</p>;
   }
 
   const status = RUN_STATUS_META[run.status];
+  // 이 실행에 넣은 입력값(run.inputs) — 빈 값은 보여줄 게 없으니 건너뛴다(v3는 보통 {input: "<자유 텍스트>"} 하나).
+  const inputValues = showInputs
+    ? Object.values(run.inputs ?? {}).filter((v) => v != null && v !== "")
+    : [];
 
   return (
     <div className="flex flex-col gap-4">
@@ -40,6 +46,20 @@ export default function RunView({
           토큰 {run.total_tokens.toLocaleString()} · 비용 ${run.total_cost.toFixed(4)}
         </span>
       </div>
+
+      {/* 입력 — 이 실행에 무엇을 넣었는지(run.inputs). "무엇을 실행했나"를 결과 위에 보여준다. */}
+      {inputValues.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="font-heading text-sm text-ink">입력</h3>
+          <Card size="sm">
+            <CardContent className="flex flex-col gap-2">
+              {inputValues.map((value, i) => (
+                <ValueBlock key={i} value={value} />
+              ))}
+            </CardContent>
+          </Card>
+        </section>
+      )}
 
       {/* 최종 결과 — status로 분기해 읽는다(§5-2 오버로드). */}
       {run.status === "done" && (
@@ -65,7 +85,8 @@ export default function RunView({
               <Card key={id} size="sm">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-sm text-ink">
-                    <span className="truncate">{nodeLabels?.[id] ?? id}</span>
+                    {/* 실행 때 박제된 이름(node.label) 우선 → 에디터 캔버스 매핑 → 그래도 없으면 id(옛 실행). */}
+                    <span className="truncate">{node.label ?? nodeLabels?.[id] ?? id}</span>
                     <Badge className={cn("ml-auto", meta.className)}>{meta.label}</Badge>
                   </CardTitle>
                 </CardHeader>
