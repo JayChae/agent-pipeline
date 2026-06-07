@@ -36,9 +36,9 @@ def test_execute_end_to_end_in_memory_emit():
         execute(GRAPH, INPUTS, emit, model_override=TestModel())
     )
 
-    # Output은 상류 Agent 출력을 label 키로 집계 → {"재질문생성": {재질문 dict}}.
+    # Output은 상류 Agent 출력을 label 키로 집계 → {"재질문생성": <텍스트>}.
     assert "재질문생성" in final_result
-    assert {"missing_info", "followup_questions"} <= final_result["재질문생성"].keys()
+    assert isinstance(final_result["재질문생성"], str)   # 출력은 항상 순수 텍스트(단순화 v3)
 
     # 노드 시작에 running 행이 있다.
     assert ("ag", EVENT_NODE_STATUS, {"status": STATUS_RUNNING}) in events

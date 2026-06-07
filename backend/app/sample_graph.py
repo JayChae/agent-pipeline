@@ -10,17 +10,7 @@
 # 하드코딩 그래프: 가장 작은 end-to-end (Input → Agent → Output).
 SAMPLE_GRAPH = {
     "nodes": [
-        {
-            "id": "in",
-            "type": "input",
-            "data": {
-                "label": "질문지",
-                "inputSchema": [
-                    {"id": "q1", "label": "사고 일시는 언제입니까?", "type": "paragraph", "required": True},
-                ],
-                "sampleInputs": {"q1": "작년쯤"},  # 우 패널 샘플 입력(실행 입력에 덮어써질 수 있음)
-            },
-        },
+        {"id": "in", "type": "input", "data": {}},  # 입력은 실행 시 텍스트 한 덩어리로 들어온다
         {
             "id": "ag",
             "type": "agent",
@@ -28,15 +18,6 @@ SAMPLE_GRAPH = {
                 "label": "재질문생성",
                 "model": "openai-chat:gpt-4o-mini",
                 "systemPrompt": "부족한 답변에 대해 빈틈을 메울 재질문 목록을 생성하라.",
-                "retries": 2,
-                "outputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "missing_info": {"type": "string"},
-                        "followup_questions": {"type": "array", "items": {"type": "string"}},
-                    },
-                    "required": ["missing_info", "followup_questions"],
-                },
             },
         },
         {"id": "out", "type": "output", "data": {"label": "결과"}},
@@ -47,5 +28,5 @@ SAMPLE_GRAPH = {
     ],
 }
 
-# 실행 시 입력(얇은=불충분한 값). 우 패널 샘플 입력을 덮어쓴다(§4).
-SAMPLE_INPUTS = {"q1": "작년쯤"}
+# 실행 시 입력(얇은=불충분한 답변). 자유 텍스트 한 덩어리 — 키는 약속된 "input".
+SAMPLE_INPUTS = {"input": "사고 일시는 작년쯤이고, 상대방은 잘 기억이 안 나요."}

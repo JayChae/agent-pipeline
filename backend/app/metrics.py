@@ -20,9 +20,10 @@ def _split_model(model_str: str) -> tuple[str, str]:
 
 
 def _count_attempts(result) -> int:
-    """output_validator 재시도 횟수 + 1 = 총 시도 횟수.
+    """모델 재시도 횟수 + 1 = 총 시도 횟수.
 
     재시도는 메시지 기록에 RetryPromptPart로 남는다(공식 확인) → 그 개수를 센다.
+    출력은 텍스트라 보통 1이지만, 도구 재시도 등이 생기면 그대로 집계된다(계약 불변).
     """
     retries = sum(
         1

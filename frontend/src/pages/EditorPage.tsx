@@ -27,7 +27,7 @@ import Canvas from "@/editor/Canvas";
 import Palette from "@/editor/Palette";
 import Toolbar from "@/editor/Toolbar";
 import PropertyPanel from "@/editor/panels/PropertyPanel";
-import { isInputNode, isAgentNode, type AppNode } from "@/editor/nodeTypes";
+import { type AppNode } from "@/editor/nodeTypes";
 
 // /editor/new가 미리 깔아두는 기본 노드 — Input 1개(왼쪽) + Output 1개(오른쪽).
 function createSeedNodes(): AppNode[] {
@@ -144,16 +144,6 @@ function Editor({ loaded, pipelineId }: EditorProps) {
   const onPaneClick = () => setSelectedNodeId(null);
   const onNodesDelete: OnNodesDelete<AppNode> = (deleted) => {
     if (deleted.some((n) => n.id === selectedNodeId)) setSelectedNodeId(null);
-    // Input 노드를 통째로 지우면 입력 칸이 사라져 에이전트 fieldId가 전부 고아가 된다 → '전체'(undefined)로.
-    if (deleted.some(isInputNode)) {
-      setNodes((nds) =>
-        nds.map((n) =>
-          isAgentNode(n) && n.data.fieldId !== undefined
-            ? { ...n, data: { ...n.data, fieldId: undefined } }
-            : n,
-        ),
-      );
-    }
   };
 
   // Provider는 useReactFlow(toObject/screenToFlowPosition 등)를 쓰는 Toolbar·Canvas를 감싸야 한다(§13).

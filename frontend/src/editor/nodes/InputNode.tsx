@@ -1,4 +1,4 @@
-// 입력 노드 — 질문지(inputSchema)를 들고 있는 시작점. 출력 핸들만 있다(다음 노드로만 흘러감).
+// 입력 노드 — 워크플로우의 시작점. 출력 핸들만 있다(다음 노드로만 흘러감).
 import type { Node, NodeProps } from "@xyflow/react";
 
 import type { InputNodeData } from "@/lib/types";
@@ -20,7 +20,7 @@ export default function InputNode({ data, selected }: NodeProps<InputFlowNode>) 
       selected={selected}
       hasSource
     >
-      <span>입력 칸 {data.inputSchema?.length ?? 0}개</span>
+      <span className="text-steel">시작 입력</span>
     </NodeShell>
   );
 }

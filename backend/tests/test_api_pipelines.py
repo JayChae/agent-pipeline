@@ -138,6 +138,6 @@ def test_start_run_on_deleted_pipeline_404(client):
     client.delete(f"/api/pipelines/{created['id']}")
     r = client.post(
         "/api/runs/start",
-        json={"pipeline_id": created["id"], "inputs": {"q1": "작년쯤"}},
+        json={"pipeline_id": created["id"], "inputs": {"input": "작년쯤"}},
     )
     assert r.status_code == 404

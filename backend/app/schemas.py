@@ -14,7 +14,7 @@ class RunStartRequest(BaseModel):
     """POST /api/runs/start 의 바디 — 어떤 파이프라인을 어떤 입력으로 실행할지."""
 
     pipeline_id: int
-    inputs: dict[str, Any]   # {fieldId: value}
+    inputs: dict[str, Any]   # {"input": "<자유 텍스트>"} — 약속된 키 하나(단순화 v3)
 
 
 class RunStartResponse(BaseModel):

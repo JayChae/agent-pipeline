@@ -15,7 +15,6 @@ from app.graph import (
     INPUT,
     OUTPUT,
     build_deps,
-    find_input_node,
     find_output_node,
     gather_upstream_outputs,
     topo_sort,
@@ -41,7 +40,7 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout:
 
     인자:
         graph: {"nodes": [...], "edges": [...]} (React Flow toObject())
-        inputs: {fieldId: value} — 실행 시 입력값(우 패널 샘플보다 우선)
+        inputs: {"input": "<자유 텍스트>"} — 실행 시 입력(단순화 v3, 약속된 키 하나)
         emit: async (node_id, event, data) — 상태/결과를 기록(보통 runlog.make_emit)
         model_override: 테스트/CLI에서 TestModel 등을 주입(기본 None=노드 자기 모델 사용)
         timeout: Agent 1회 호출의 제한 시간(초). None이면 무제한(CLI·기존 테스트). A4가 비용
@@ -50,7 +49,7 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout:
     validate_graph(graph)
     nodes_by_id = {n["id"]: n for n in graph["nodes"]}
     order = topo_sort(graph["nodes"], graph["edges"])
-    deps = build_deps(find_input_node(graph), inputs)
+    deps = build_deps(inputs)
 
     outputs: dict = {}
     for node in order:
@@ -99,7 +98,7 @@ async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, 
         return result
 
     if ntype == AGENT:
-        # 잘못된 출력 스키마면 build_agent가 ValueError → execute가 잡아 이 노드만 error로 만든다.
+        # 잘못된 model 접두사('openai:')면 build_agent가 ValueError → execute가 잡아 이 노드만 error로 만든다.
         agent = build_agent(node["data"])
         node_deps = replace(deps, upstream=upstream)  # 이 노드만의 상류를 실은 deps 사본
         user_prompt = node["data"].get("userPrompt") or DEFAULT_USER_PROMPT

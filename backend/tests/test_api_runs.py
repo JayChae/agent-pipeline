@@ -13,7 +13,7 @@ import time
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from sqlmodel import Session, SQLModel
@@ -24,15 +24,13 @@ from app.sample_graph import SAMPLE_GRAPH as GRAPH
 
 
 def _sleeping_model(seconds: float) -> FunctionModel:
-    """오래 자다가(취소/타임아웃 대상) 유효한 재질문 출력을 내는 FunctionModel."""
+    """오래 자다가(취소/타임아웃 대상) 텍스트 출력을 내는 FunctionModel(출력은 항상 str)."""
 
     async def fn(messages, info: AgentInfo) -> ModelResponse:
         import asyncio
 
         await asyncio.sleep(seconds)
-        tool = info.output_tools[0].name
-        args = {"missing_info": "x", "followup_questions": ["q"]}
-        return ModelResponse(parts=[ToolCallPart(tool_name=tool, args=args)])
+        return ModelResponse(parts=[TextPart(content="재질문 텍스트")])
 
     return FunctionModel(fn)
 
@@ -76,7 +74,7 @@ def test_start_poll_done(client, monkeypatch):
     c, pipeline_id = client
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
 
-    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}})
+    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "작년쯤"}})
     assert r.status_code == 200
     run_id = r.json()["run_id"]
 
@@ -84,8 +82,8 @@ def test_start_poll_done(client, monkeypatch):
     assert body["status"] == STATUS_DONE
     # 노드별 최신 상태가 폴링에 보인다(Agent 노드 done).
     assert body["nodes"]["ag"]["status"] == STATUS_DONE
-    # Output 집계 = {"재질문생성": {재질문 dict}} 가 final_result에 저장됨.
-    assert {"missing_info", "followup_questions"} <= body["final_result"]["재질문생성"].keys()
+    # Output 집계 = {"재질문생성": <텍스트>} 가 final_result에 저장됨(출력은 항상 str).
+    assert isinstance(body["final_result"]["재질문생성"], str)
     assert body["total_tokens"] > 0
 
 
@@ -95,7 +93,7 @@ def test_incremental_polling(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "작년쯤"}}
     ).json()["run_id"]
 
     # since 없이 끝까지 폴링 → 전체 노드 + cursor.
@@ -123,7 +121,7 @@ def test_list_runs(client, monkeypatch):
     assert c.get("/api/runs").json() == []           # 실행 전엔 이력이 비어 있다
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "작년쯤"}}
     ).json()["run_id"]
     _poll(c, run_id, lambda b: b["status"] == STATUS_DONE)
 
@@ -153,7 +151,7 @@ def test_list_runs_includes_soft_deleted_pipeline(client, monkeypatch):
 
     # 활성 상태에서 실행을 1건 만들어 끝까지 돌린다(soft-deleted면 start가 404라 먼저 실행).
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "작년쯤"}}
     ).json()["run_id"]
     _poll(c, run_id, lambda b: b["status"] == STATUS_DONE)
 
@@ -175,12 +173,12 @@ def test_list_runs_orders_newest_first(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", TestModel())
 
     first = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "처음"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "처음"}}
     ).json()["run_id"]
     _poll(c, first, lambda b: b["status"] == STATUS_DONE)
     # 첫 실행을 끝까지 돌린 뒤 두 번째를 시작 → created_at이 확실히 더 늦다(타이브레이크 불필요).
     second = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "나중"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "나중"}}
     ).json()["run_id"]
     _poll(c, second, lambda b: b["status"] == STATUS_DONE)
 
@@ -194,7 +192,7 @@ def test_cancel(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", _sleeping_model(5))
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "작년쯤"}}
     ).json()["run_id"]
 
     # Agent 노드가 실행(sleep)에 들어갈 때까지 기다렸다가 취소.
@@ -214,7 +212,7 @@ def test_timeout(client, monkeypatch):
     monkeypatch.setattr("app.runs._MODEL_OVERRIDE", _sleeping_model(5))
 
     run_id = c.post(
-        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": "작년쯤"}}
+        "/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"input": "작년쯤"}}
     ).json()["run_id"]
 
     body = _poll(c, run_id, lambda b: b["status"] == STATUS_ERROR)
@@ -228,20 +226,6 @@ def test_404(client):
     c, _ = client
     assert c.post("/api/runs/start", json={"pipeline_id": 999999, "inputs": {}}).status_code == 404
     assert c.get("/api/runs/999999").status_code == 404
-
-
-def test_invalid_type_rejected(client):
-    """입력계약(Phase 1): 글(paragraph) 필드 q1에 숫자를 보내면 실행 전 422로 거부된다."""
-    c, pipeline_id = client
-    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {"q1": 123}})
-    assert r.status_code == 422
-
-
-def test_missing_required_rejected(client):
-    """입력계약(Phase 1): required 필드 q1을 안 보내면 422(보낸 값만 검사 — sampleInputs로 안 채움)."""
-    c, pipeline_id = client
-    r = c.post("/api/runs/start", json={"pipeline_id": pipeline_id, "inputs": {}})
-    assert r.status_code == 422
 
 
 def test_null_graph_rejected_as_422(client):
@@ -274,7 +258,7 @@ def test_structurally_invalid_graph_rejected_at_start(client):
     c, _ = client
     bad_graph = {                                        # Output 노드가 없음 → validate_graph가 거부
         "nodes": [
-            {"id": "in", "type": "input", "data": {"label": "질문지", "inputSchema": []}},
+            {"id": "in", "type": "input", "data": {}},
             {"id": "ag", "type": "agent", "data": {"label": "A", "model": "anthropic:claude-haiku-4-5"}},
         ],
         "edges": [{"id": "e1", "source": "in", "target": "ag"}],

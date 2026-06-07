@@ -17,7 +17,7 @@ from sqlmodel import Session, select
 
 from app.db import engine
 from app.executor import execute
-from app.graph import graph_error, validate_inputs
+from app.graph import graph_error
 from app.models import (
     EVENT_DONE,
     EVENT_ERROR,
@@ -73,12 +73,12 @@ _EVENT_STATUS = {
 
 
 def _prepare_run(pipeline_id: int, inputs: dict) -> tuple[int, dict]:
-    """파이프라인 조회 → 입력 검증 → Run 생성을 한 세션(=한 트랜잭션)에서 처리한다.
+    """파이프라인 조회 → 구조 검증 → Run 생성을 한 세션(=한 트랜잭션)에서 처리한다.
 
     조회와 생성을 한 세션에 묶어, 그 사이 파이프라인이 지워지는 빈틈(TOCTOU)을 없앤다.
     실패는 HTTPException으로 던진다(스레드에서 던져도 FastAPI가 받아 4xx로 응답한다):
     - 파이프라인 없음 → 404
-    - 입력계약 위반(inputSchema 불일치) → 422
+    - 그래프 구조 위반(Input/Output 개수·사이클·Agent model 누락 등) → 422
     반환: (run_id, graph) — graph는 백그라운드 실행에 그대로 넘긴다.
     """
     with Session(engine) as s:                          # 짧은 세션 = 한 트랜잭션
@@ -92,18 +92,12 @@ def _prepare_run(pipeline_id: int, inputs: dict) -> tuple[int, dict]:
         graph = pipeline.graph or {"nodes": [], "edges": []}
 
         # 구조계약: 실행 불가능한 모양의 그래프(Input/Output 개수·사이클·Agent model 누락 등)는
-        # Run을 만들기 전에 422로 거부한다(유령 Run 방지). 입력 검증보다 '먼저' 둔다 — 그래프가
-        # 망가지면 validate_inputs가 None(검증 스킵)을 돌려주므로(graph.py), 구조 검사가 그
-        # 빈틈의 게이트다. execute()도 내부에서 validate_graph를 다시 부른다(§13 워커 자기방어)
-        # → 이건 '추가' 게이트지 대체가 아니다.
+        # Run을 만들기 전에 422로 거부한다(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단).
+        # execute()도 내부에서 validate_graph를 다시 부른다(§13 워커 자기방어) → '추가' 게이트지 대체가 아니다.
+        # (입력은 자유 텍스트라 입력 검증은 없다 — 단순화 v3.)
         struct_error = graph_error(graph)
         if struct_error is not None:
             raise HTTPException(status_code=422, detail=struct_error)
-
-        # 입력계약(Phase 1): inputSchema와 안 맞는 입력은 Run을 만들기 전에 422로 거부한다.
-        error = validate_inputs(graph, inputs)
-        if error is not None:
-            raise HTTPException(status_code=422, detail=error)
 
         run = Run(pipeline_id=pipeline_id, inputs=inputs)
         s.add(run)

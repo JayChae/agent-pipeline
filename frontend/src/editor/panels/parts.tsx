@@ -14,6 +14,24 @@ export function PanelBody({ title, children }: { title: string; children: ReactN
   );
 }
 
+// 설정이 없는 노드(Input/Output)용 '설명만' 패널 — 제목 + 두 문단을 두 패널이 공유(중복 제거).
+export function InfoPanel({
+  title,
+  summary,
+  detail,
+}: {
+  title: string;
+  summary: ReactNode;
+  detail: ReactNode;
+}) {
+  return (
+    <PanelBody title={title}>
+      <p className="text-sm leading-relaxed text-slate">{summary}</p>
+      <p className="text-xs leading-relaxed text-steel">{detail}</p>
+    </PanelBody>
+  );
+}
+
 // 라벨 + 컨트롤 한 묶음(세로). hint는 컨트롤 아래 작은 안내 — error=true면 빨간색(§11 "알려주기").
 export function Field({
   label,

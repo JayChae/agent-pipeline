@@ -15,9 +15,8 @@ export const nodeTypes: NodeTypes = {
 // 캔버스가 다루는 노드들의 합집합 타입(Canvas/EditorPage가 한 곳에서 가져다 쓴다).
 export type AppNode = InputFlowNode | AgentFlowNode | OutputFlowNode;
 
-// 선택된 노드를 타입별로 좁히는 가드. ⚠ React Flow의 `type`은 선택적(`type?: ...`)이라
-// `switch (node.type)`·`node.type === "agent" && node.data...` 같은 인라인 narrowing은
-// 일부 TypeScript 버전에서 union을 못 좁힌다. `n is X` 가드는 모든 버전에서 확실히 좁혀 준다.
-export const isInputNode = (n: AppNode): n is InputFlowNode => n.type === "input";
+// 선택된 노드가 Agent인지 좁히는 가드 — data(label 등)를 읽으려면 타입을 좁혀야 한다.
+// ⚠ React Flow의 `type`은 선택적(`type?`)이라 인라인 `n.type === "agent" && n.data...`는 일부 TS에서
+//   union을 못 좁힌다. `n is X` 가드는 확실히 좁혀 준다. (설정 없는 Input/Output은 data를 안 읽으니
+//   가드 없이 n.type 문자열로 가른다 — 둘은 모양이 같아 타입가드로 가르면 일부 TS에서 never로 무너진다.)
 export const isAgentNode = (n: AppNode): n is AgentFlowNode => n.type === "agent";
-export const isOutputNode = (n: AppNode): n is OutputFlowNode => n.type === "output";

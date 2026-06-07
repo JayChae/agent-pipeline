@@ -12,22 +12,12 @@ export interface ReactFlowGraph {
   viewport: Viewport;
 }
 
-// 입력 양식 한 칸 (Architecture §4 — inputSchema)
-export type InputType = "text" | "paragraph" | "number" | "boolean" | "json";
-export interface InputField {
-  id: string;
-  label: string;
-  type: InputType;
-  required: boolean;
-}
-
 // 노드별 data 모양(백엔드가 읽는 키 그대로 — §8에서 상세).
 // status·output은 "실행 중에만" 폴링으로 채우는 런타임 값(저장 시 제거 — §13).
 // ⚠ React Flow v12는 노드 data가 `Record<string, unknown>`을 만족해야 한다(`Node<Data, ...>` 제약).
 //   TS `interface`는 이를 자동 만족하지 못하고 `type` 별칭은 만족하므로 셋 다 type으로 둔다(공식 문서 권장).
+// Input 노드는 설정이 없다 — 입력은 실행 시 자유 텍스트 한 덩어리로 들어온다(단순화 v3).
 export type InputNodeData = {
-  inputSchema: InputField[];
-  sampleInputs: Record<string, unknown>;
   status?: NodeStatus;
   output?: unknown;
 };
@@ -36,12 +26,11 @@ export type AgentNodeData = {
   model: string;
   systemPrompt?: string;
   userPrompt?: string;
-  outputSchema?: object | null;
-  retries?: number;
-  fieldId?: string;
   status?: NodeStatus;
   output?: unknown;
 };
+// ⚠ Input과 모양이 같지만(둘 다 런타임 필드뿐) 별도 타입으로 둔다 — 노드 판별(n.type)·
+//   PropertyPanel remount key가 node-type 태그에 의존하지 데이터 모양이 아니다. 하나로 합치면 narrowing이 깨진다.
 export type OutputNodeData = {
   status?: NodeStatus;
   output?: unknown;
@@ -66,7 +55,7 @@ export type NodeStatus = "running" | "done" | "error"; // 노드 1개의 상태
 
 export interface NodeState {
   status: NodeStatus;
-  output?: unknown; // done일 때만(Agent=dict|str, Output=집계dict, Input=null)
+  output?: unknown; // done일 때만(Agent=텍스트str, Output=집계dict, Input=null)
   tokens?: number;
   cost?: number;
   duration_ms?: number;
