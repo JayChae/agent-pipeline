@@ -14,6 +14,7 @@ import {
 import type {
   Edge,
   Connection,
+  Viewport,
   OnNodesChange,
   OnEdgesChange,
   NodeMouseHandler,
@@ -35,6 +36,9 @@ type CanvasProps = {
   onNodeClick: NodeMouseHandler<AppNode>;
   onPaneClick: () => void;
   onNodesDelete: OnNodesDelete<AppNode>;
+  markDirty: () => void; // 드롭/연결처럼 직접 set하는 변경을 EditorPage에 통지(이탈 경고용)
+  fitView: boolean; // 새 파이프라인=화면 맞춤 / 복원=false(아래 viewport 사용)
+  defaultViewport?: Viewport; // 저장된 화면 위치/확대를 그대로 복원(§7-5)
 };
 
 export default function Canvas({
@@ -47,14 +51,20 @@ export default function Canvas({
   onNodeClick,
   onPaneClick,
   onNodesDelete,
+  markDirty,
+  fitView,
+  defaultViewport,
 }: CanvasProps) {
   // 드롭 좌표 변환 + '지금' 그래프 읽기. Provider 안이라야 동작한다(§13 — EditorPage가 감쌈).
   const { screenToFlowPosition, getNodes, getEdges } = useReactFlow<AppNode>();
 
-  // 연결 생성 — 엣지 추가.
+  // 연결 생성 — 엣지 추가. 직접 setEdges라 onEdgesChange를 안 거침 → 여기서 변경 통지.
   const onConnect = useCallback(
-    (connection: Connection) => setEdges((eds) => addEdge(connection, eds)),
-    [setEdges],
+    (connection: Connection) => {
+      setEdges((eds) => addEdge(connection, eds));
+      markDirty();
+    },
+    [setEdges, markDirty],
   );
 
   // 연결 가드(구조만 — §11): 자기 자신·사이클(역방향) 차단. React Flow 공식 prevent-cycles 패턴.
@@ -91,8 +101,9 @@ export default function Canvas({
       if (NODE_META[type].single && getNodes().some((n) => n.type === type)) return;
       const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
       setNodes((nds) => [...nds, createNode(type, position)]);
+      markDirty(); // 직접 setNodes라 onNodesChange를 안 거침 → 여기서 변경 통지
     },
-    [screenToFlowPosition, getNodes, setNodes],
+    [screenToFlowPosition, getNodes, setNodes, markDirty],
   );
 
   // 드롭을 받으려면 dragover에서 preventDefault 필수(없으면 onDrop이 아예 안 뜬다).
@@ -115,7 +126,8 @@ export default function Canvas({
       onDrop={onDrop} // 팔레트에서 떨군 노드 생성
       onDragOver={onDragOver}
       nodeTypes={nodeTypes}
-      fitView // seed 노드 2개를 화면 중앙에 맞춤
+      fitView={fitView} // 새 파이프라인은 화면 중앙 맞춤, 복원 시엔 false
+      defaultViewport={defaultViewport} // 저장된 화면 위치/확대 복원(fitView=false일 때 적용)
     >
       <Background />
       <Controls />

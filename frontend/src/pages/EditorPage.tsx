@@ -1,46 +1,114 @@
-// 에디터 화면 — 캔버스 + 3분할 셸(툴바/팔레트/캔버스/속성패널).
-// 4단계: 팔레트에서 노드를 드롭하고 노드끼리 연결한다. 상태(nodes/edges/선택)는 여기가 소유.
-// 속성 패널(5)·저장/실행(6·7)은 자리만 잡아 두고 다음 단계에서 채운다.
-import { useState } from "react";
+// 에디터 화면 — 캔버스 + 3분할 셸(툴바/팔레트/캔버스/속성패널). 상태(nodes/edges/선택)는 여기가 소유.
+// 6단계: 저장/불러오기. loader가 가져온 그래프로 복원하고, 상단 Toolbar가 저장(POST/PUT)한다.
+import { useCallback, useRef, useState } from "react";
 import { ReactFlowProvider, useNodesState, useEdgesState } from "@xyflow/react";
-import type { Edge, NodeMouseHandler, OnNodesDelete } from "@xyflow/react";
-import { Link } from "react-router-dom";
-import { ArrowLeftIcon } from "lucide-react";
+import type {
+  Edge,
+  NodeMouseHandler,
+  OnNodesChange,
+  OnEdgesChange,
+  OnNodesDelete,
+} from "@xyflow/react";
+import { useBlocker, useLoaderData, useParams } from "react-router-dom";
 
-import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { createNode } from "@/lib/constants";
+import type { PipelineResponse } from "@/lib/types";
 import Canvas from "@/editor/Canvas";
 import Palette from "@/editor/Palette";
+import Toolbar from "@/editor/Toolbar";
 import PropertyPanel from "@/editor/panels/PropertyPanel";
 import { isInputNode, isAgentNode, type AppNode } from "@/editor/nodeTypes";
 
 // /editor/new가 미리 깔아두는 기본 노드 — Input 1개(왼쪽) + Output 1개(오른쪽).
-// ⚠ 함수로 둔다(모듈 상수 ❌): 모듈 1회 평가면 seed id가 세션 내내 고정돼, createNode의 '매번 고유 id'
-//   취지에 어긋난다(6단계 저장 후 같은 세션 두 파이프라인이 seed id 충돌). 아래 useState 게으른
-//   초기화로 마운트마다 새 id를 1회만 생성한다.
 function createSeedNodes(): AppNode[] {
   return [createNode("input", { x: 80, y: 160 }), createNode("output", { x: 520, y: 160 })];
 }
 
+// 라우트 element(얇은 래퍼) — loader 데이터를 읽고, key로 '리마운트 경계'를 만든다.
+// ⚠ 같은 라우트에서 :pipelineId만 바뀌면 React Router는 컴포넌트를 다시 마운트하지 않고
+//   loader만 재실행한다(RR v7 공식) → key를 id로 주면 id가 바뀔 때 새 인스턴스가 되어
+//   아래 useState의 그래프 seed가 새 파이프라인 것으로 다시 적용된다.
 export default function EditorPage() {
-  // seed는 useState 게으른 초기화로 '마운트마다 1회' 생성 → /editor/new를 다시 열면 새 id를 받는다.
-  const [initialNodes] = useState(createSeedNodes);
-  // 직접 드는 상태(원칙 ②): nodes/edges(React Flow 훅) + 선택 노드 id(우 패널용, 5단계 소비).
+  const loaded = useLoaderData() as PipelineResponse | undefined; // /editor/new는 loader 없음 → undefined
+  const { pipelineId } = useParams();
+  return (
+    <Editor
+      key={pipelineId ?? "new"}
+      loaded={loaded ?? null}
+      pipelineId={pipelineId ? Number(pipelineId) : null}
+    />
+  );
+}
+
+type EditorProps = { loaded: PipelineResponse | null; pipelineId: number | null };
+
+function Editor({ loaded, pipelineId }: EditorProps) {
+  const restored = loaded?.graph ?? null;
+
+  // 직접 드는 상태(원칙 ②): nodes/edges(React Flow 훅) + 선택 노드 id.
+  // loader 그래프가 있으면 복원, 없으면(/editor/new) 기본 Input·Output을 seed.
+  // ⚠ restored.nodes는 일반 Node[]지만 우리가 저장한 그래프라 AppNode[]로 단언(seed 경계에서 1회).
+  const [initialNodes] = useState<AppNode[]>(() =>
+    restored?.nodes ? (restored.nodes as AppNode[]) : createSeedNodes(),
+  );
+  const [initialEdges] = useState<Edge[]>(() => restored?.edges ?? []);
   const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialEdges);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 
-  // 팔레트가 쓰는 '존재하는 타입 집합' — 노드 배열 전체가 아니라 멤버십만 넘겨 위치 변경과 분리(원칙 ②).
+  // 변경 추적: 화면에 안 그리므로 state가 아니라 ref. 동기적으로 set해야 저장 직후
+  // 우리 리다이렉트(navigate)가 아래 이탈 경고에 스스로 막히지 않는다.
+  const dirty = useRef(false);
+  const markDirty = useCallback(() => {
+    dirty.current = true;
+  }, []);
+  const clearDirty = useCallback(() => {
+    dirty.current = false;
+  }, []);
+
+  // 이탈 경고(결정 D3) — 변경이 있는 채 '앱 내 다른 화면'으로 이동하면 가로챈다.
+  // ⚠ useBlocker는 새로고침/탭 닫기는 못 막는다(클라이언트 이동만) — 의도적으로 범위 밖(원칙 ③).
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty.current && currentLocation.pathname !== nextLocation.pathname,
+  );
+
+  // 팔레트가 쓰는 '존재하는 타입 집합' — 멤버십만 넘겨 위치 변경과 분리(원칙 ②).
   const takenTypes = new Set(nodes.map((n) => n.type));
 
-  // 노드 클릭 → 우 패널이 편집할 노드 id 저장(5단계에서 패널이 읽는다).
+  // 변경 통지를 끼운 핸들러 — 선택('select')·측정('dimensions')은 편집이 아니라 제외,
+  // 그 외(이동·추가·삭제·패널 수정[replace])만 '변경됨'으로 본다.
+  // useCallback: 안정적 identity로 <ReactFlow>에 매 렌더 새 함수가 내려가지 않게 한다(deps 전부 안정).
+  const handleNodesChange = useCallback<OnNodesChange<AppNode>>(
+    (changes) => {
+      onNodesChange(changes);
+      if (changes.some((c) => c.type !== "select" && c.type !== "dimensions")) markDirty();
+    },
+    [onNodesChange, markDirty],
+  );
+  const handleEdgesChange = useCallback<OnEdgesChange<Edge>>(
+    (changes) => {
+      onEdgesChange(changes);
+      if (changes.some((c) => c.type !== "select")) markDirty();
+    },
+    [onEdgesChange, markDirty],
+  );
+
   const onNodeClick: NodeMouseHandler<AppNode> = (_event, node) => setSelectedNodeId(node.id);
-  // 빈 캔버스 클릭 → 선택 해제.
   const onPaneClick = () => setSelectedNodeId(null);
-  // 노드 삭제(Backspace/Delete) 시 죽은 선택 id 정리(없으면 5단계 패널이 사라진 노드를 읽어 오류).
   const onNodesDelete: OnNodesDelete<AppNode> = (deleted) => {
     if (deleted.some((n) => n.id === selectedNodeId)) setSelectedNodeId(null);
-    // Input 노드를 통째로 지우면 입력 칸이 모두 사라져 에이전트들의 fieldId가 전부 고아가 된다 → '전체'(undefined)로 되돌린다.
+    // Input 노드를 통째로 지우면 입력 칸이 사라져 에이전트 fieldId가 전부 고아가 된다 → '전체'(undefined)로.
     if (deleted.some(isInputNode)) {
       setNodes((nds) =>
         nds.map((n) =>
@@ -52,47 +120,63 @@ export default function EditorPage() {
     }
   };
 
-  // Provider는 useReactFlow(screenToFlowPosition 등)를 쓰는 Canvas를 감싸기만 하면 된다(§13).
-  // 상태 훅(useNodesState 등)은 Provider 밖에서도 동작하므로 여기 EditorPage가 그대로 든다.
+  // Provider는 useReactFlow(toObject/screenToFlowPosition 등)를 쓰는 Toolbar·Canvas를 감싸야 한다(§13).
   return (
     <ReactFlowProvider>
       <div className="flex h-svh flex-col bg-surface">
-        {/* 상단 툴바 — 저장/실행은 6·7단계에서 채운다. 지금은 뒤로가기만. */}
-        <header className="flex items-center gap-3 bg-teal-deep px-6 py-3">
-          <Button asChild variant="secondary" size="sm">
-            <Link to="/">
-              <ArrowLeftIcon /> 목록
-            </Link>
-          </Button>
-          <span className="font-heading text-white">새 파이프라인</span>
-        </header>
+        {/* 상단 툴바 — Provider 안이라 toObject()로 저장 가능(§7-5). */}
+        <Toolbar
+          pipelineId={pipelineId}
+          initialName={loaded?.name ?? ""}
+          initialDescription={loaded?.description ?? ""}
+          markDirty={markDirty}
+          clearDirty={clearDirty}
+        />
 
-        {/* 본문 3분할: 팔레트(좌) / 캔버스(중) / 속성 패널(우).
-            min-h-0 필수 — 없으면 캔버스가 0 높이로 collapse돼 노드가 안 보인다. */}
+        {/* 본문 3분할: 팔레트(좌) / 캔버스(중) / 속성 패널(우). */}
         <div className="flex min-h-0 flex-1">
           <Palette takenTypes={takenTypes} />
 
-          {/* relative: Controls/MiniMap(절대배치)을 이 영역 안에 가둔다. min-w-0: 캔버스가 줄어들 수 있게. */}
           <main className="relative min-w-0 flex-1">
             <Canvas
               nodes={nodes}
               edges={edges}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
+              onNodesChange={handleNodesChange}
+              onEdgesChange={handleEdgesChange}
               setNodes={setNodes}
               setEdges={setEdges}
               onNodeClick={onNodeClick}
               onPaneClick={onPaneClick}
               onNodesDelete={onNodesDelete}
+              markDirty={markDirty}
+              fitView={!restored?.viewport} // 새 파이프라인은 화면 맞춤, 복원 시엔 저장된 viewport 사용
+              defaultViewport={restored?.viewport}
             />
           </main>
 
-          {/* 우: 속성 패널 — 선택 노드를 편집(§8). 긴 폼은 여기(aside)가 스크롤한다. */}
           <aside className="w-80 shrink-0 overflow-y-auto border-l border-hairline bg-canvas">
             <PropertyPanel nodes={nodes} selectedNodeId={selectedNodeId} />
           </aside>
         </div>
       </div>
+
+      {/* 저장 안 한 채 떠나려 하면 확인창(useBlocker). */}
+      {blocker.state === "blocked" && (
+        <AlertDialog open>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>저장하지 않은 변경사항이 있습니다</AlertDialogTitle>
+              <AlertDialogDescription>
+                이 화면을 떠나면 저장하지 않은 변경사항이 사라집니다. 떠나시겠어요?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel onClick={() => blocker.reset?.()}>머무르기</AlertDialogCancel>
+              <AlertDialogAction onClick={() => blocker.proceed?.()}>나가기</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </ReactFlowProvider>
   );
 }

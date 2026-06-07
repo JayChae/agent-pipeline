@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 import axios from "axios"
+import type { ReactFlowGraph } from "@/lib/types"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -20,6 +21,24 @@ export function formatUtc(s: string | null | undefined): string {
   const hasZone = /[zZ]$|[+-]\d\d:?\d\d$/.test(s) // 이미 Z나 +09:00 같은 오프셋이 있는가
   const d = new Date(hasZone ? s : s + "Z")
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("ko-KR")
+}
+
+// 저장 직전 그래프 청소(§5-2·§13): 영속 그래프엔 '설계'만 남긴다(순수 함수, 원본 불변).
+//  - data.status/output : 실행 중에만 폴링(7단계)이 채우는 런타임 값.
+//  - 노드 레벨 selected/dragging : 캔버스의 일시적 UI 상태(다시 열 때 '유령 선택' 방지).
+export function stripRuntimeFields(graph: ReactFlowGraph): ReactFlowGraph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => {
+      const data = { ...node.data }
+      delete data.status
+      delete data.output
+      const cleaned = { ...node, data }
+      delete cleaned.selected
+      delete cleaned.dragging
+      return cleaned
+    }),
+  }
 }
 
 // FastAPI 에러 detail은 두 가지 모양이다(§5-1):

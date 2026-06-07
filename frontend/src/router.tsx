@@ -32,7 +32,7 @@ export const router = createBrowserRouter([
       },
       {
         path: "/editor/:pipelineId",
-        element: <Placeholder title="에디터" />,
+        element: <EditorPage />, // 6단계: loader가 가져온 그래프를 EditorPage가 복원한다.
         loader: pipelineLoader,
       },
       {

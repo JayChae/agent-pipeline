@@ -22,7 +22,7 @@
 | **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ✅ |
 | **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ✅ |
 | **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ✅ |
-| **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ⬜ |
+| **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ✅ |
 | **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ⬜ |
 | **8** | 검증 가드 + 토스트 | 잘못된 그래프/입력에 친절한 안내가 뜸 | ⬜ |
 | **9** | (백엔드) `GET /api/runs` | `test_api_runs.py` 3개 통과 | ✅ **완료** |
@@ -53,7 +53,7 @@
 - [x] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
 - [x] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피 — 노드 본체엔 입력칸 0개) — 3·5단계
 - [ ] 폴링 반영은 `onDelta`가 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌ — 7단계
-- [ ] 저장(`toObject()`) 전에 런타임 필드(`status`/`output`) 제거 — 6단계
+- [x] 저장(`toObject()`) 전에 런타임 필드(`status`/`output` + 노드 레벨 `selected`/`dragging`) 제거 — 6단계 (`stripRuntimeFields`)
 - [ ] **데스크톱 전제** — 팔레트 DnD는 HTML Drag&Drop이라 태블릿/터치 미지원
 
 ---
@@ -156,10 +156,12 @@
 
 - **할 일**: 상단 Toolbar로 그래프를 저장(POST/PUT)하고, 에디터 진입 시 loader로 복원한다.
 - **방법**:
-  - [ ] **`editor/Toolbar.tsx`** — 이름(shadcn Input, inline 편집) + 설명(선택) + **저장**/**실행**/**뒤로** 버튼.
-  - [ ] **저장 헬퍼** — `toObject()`로 그래프 추출 → ⚠ **런타임 필드(`status`/`output`) 제거**(§0·[§5-2](./Frontend-Design.md)) → `/editor/new`면 **POST**(생성 후 `/editor/{새 id}` 이동), 기존이면 **PUT**. 성공/실패는 **Sonner 토스트**.
-  - [ ] **에디터 loader 연결** — `/editor/:pipelineId` loader=`getPipeline` → `graph`(nodes/edges/viewport) 복원.
-- **검증**: 그래프를 그리고 저장한 뒤 **새로고침해도** 그래프가 그대로 복원된다.
+  - [x] **`editor/Toolbar.tsx`** — 이름(shadcn Input, inline 편집) + 설명(선택) + **저장**/**실행**/**뒤로** 버튼.
+  - [x] **저장 헬퍼** — `toObject()`로 그래프 추출 → ⚠ **런타임 필드(`status`/`output`) 제거**(§0·[§5-2](./Frontend-Design.md)) → `/editor/new`면 **POST**(생성 후 `/editor/{새 id}` 이동), 기존이면 **PUT**. 성공/실패는 **Sonner 토스트**.
+  - [x] **에디터 loader 연결** — `/editor/:pipelineId` loader=`getPipeline` → `graph`(nodes/edges/viewport) 복원.
+- **검증**: ✅ `tsc -b`+`vite build`+`eslint` 통과. ⚠ **브라우저 E2E(저장→새로고침→복원·이탈 경고)는 사용자 확인 권장**(헤드리스로는 RF 캔버스 복원을 끝까지 못 봄).
+
+> ✅ **구현 메모(6단계 — 설계와 달라진 점 / 코드리뷰·`/simplify` 반영 후 최종)**: ⓐ **저장 위치 = `Toolbar`**(Provider 안) — 저장은 `useReactFlow().toObject()`가 필요한데 `EditorPage` 본체는 Provider **밖**이라 못 부른다 → 헤더 자리에 `Toolbar`를 둬 충족. 이름/설명은 Toolbar 로컬 state(props로 seed), 저장은 POST/PUT 분기 + 빈 이름 폴백 `"제목 없는 파이프라인"`·빈 설명 `null`. ⓑ **`stripRuntimeFields`(`lib/utils.ts`)** — `data.status`/`output`에 더해 **노드 레벨 `selected`/`dragging`도 제거**(코드리뷰 반영: 선택한 채 저장 시 다시 열면 '유령 선택' 방지). 순수 함수(복사 후 delete). ⓒ **복원 = `EditorPage` 얇은 래퍼 + 내부 `Editor`(한 파일)** — 래퍼가 `useLoaderData()`/`useParams()`를 읽고 **`key={pipelineId ?? "new"}`로 리마운트 경계**를 만든다. ⚠ **공식문서 확인**: RR v7은 같은 라우트에서 `:pipelineId`만 바뀌면 **컴포넌트를 리마운트하지 않고 loader만 재실행** → key가 없으면 seed가 옛 그래프로 남는다(그래서 key 필수). loader 그래프로 `nodes`/`edges`를 seed하고 **viewport는 `defaultViewport`로 복원**(복원 시 `fitView={false}`, 새 파이프라인만 `fitView`). ⓓ **부분 그래프 방어**(코드리뷰 반영) — `restored?.nodes ? ... : createSeedNodes()`(백엔드는 저장 검증을 안 해 `graph`가 `{}`로 올 수 있음 → 크래시 대신 기본 seed). ⓔ **이탈 경고(결정 D3 보완) = `dirty`(useRef) + `useBlocker` + shadcn `AlertDialog`** — 변경 후 **앱 내 이동** 시 확인창. ⚠ **공식문서 확인**: `useBlocker`는 **새로고침/탭 닫기는 못 막는다**(클라이언트 이동만) → 막으려면 `beforeunload`=두 번째 `useEffect`라 **원칙 ③ 지키려 제외**. `dirty`는 state가 아닌 **ref**(저장 후 `clearDirty`를 동기 호출해 우리 리다이렉트가 스스로 안 막히게). 변경 감지는 `onNodesChange`/`onEdgesChange`에서 `select`·`dimensions`를 제외(로드 시 측정 변화로 false-dirty 안 나게 — RF v12.11 확인), `onConnect`/`onDrop`은 직접 `set`이라 변경 이벤트를 안 거쳐 **Canvas에서 `markDirty` 직접 호출**. ⓕ **`/simplify` 반영**: 변경 핸들러 2종을 `useCallback`으로 메모(매 렌더 새 함수가 `<ReactFlow>`에 안 내려가게), 저장 핸들러의 `clearDirty()`+토스트 중복 1회로 합침. ⓖ `router.tsx`의 `/editor/:pipelineId`를 `Placeholder`→`EditorPage`로 교체(loader 유지).
 
 ---
 
