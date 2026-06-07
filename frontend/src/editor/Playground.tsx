@@ -27,6 +27,7 @@ import { useRunPolling } from "@/lib/useRunPolling";
 import type { NodeState } from "@/lib/types";
 import RunView from "@/run/RunView";
 import { isAgentNode, type AppNode } from "./nodeTypes";
+import { validateGraph } from "./validateGraph";
 
 type PlaygroundProps = {
   pipelineId: number | null; // null이면 아직 저장 안 된 새 파이프라인 → 실행 불가
@@ -61,6 +62,13 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
         ]),
       )
     : {};
+
+  // 실행 전 점검(§8·§11): 백엔드 validate_graph를 미러링한 '문제 목록'을 서랍이 열렸을 때만 계산.
+  // 비어 있으면 통과 → 실행 버튼 활성. 하나라도 있으면 아래 목록을 보여주고 버튼을 비활성으로 막는다.
+  // ⚠ getNodes()는 '구독'이 아니라 그때의 스냅샷이다 — 패널에서 노드를 고치면 목록이 갱신되는 건,
+  //   이 컴포넌트가 nodes 상태 주인(EditorPage)의 '메모이즈되지 않은' 자식이라 함께 재렌더되기 때문.
+  //   → 나중에 Playground/Toolbar를 React.memo로 감싸면 이 갱신이 끊긴다(그땐 useStore로 구독할 것).
+  const problems = open ? validateGraph(getNodes()) : [];
 
   // ⚠ 실행 중엔 닫기 금지(피드백 #1) — 실수로 닫아 실행을 놓치지 않게(취소하거나 끝나면 닫힌다).
   //    닫을 땐 글로우/뱃지를 청소(피드백 #3,#4) → 캔버스가 다시 '편집 모드'(뱃지 없음)로 돌아간다.
@@ -143,12 +151,20 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
         </div>
 
         <SheetFooter>
+          {/* 실행 전 점검에 걸린 문제 목록 — 있을 때만, 버튼 바로 위에 옅은 빨강으로 안내(§11). */}
+          {!running && problems.length > 0 && (
+            <ul className="rounded-md border border-status-error/30 bg-status-error/5 p-3 text-sm text-status-error">
+              {problems.map((p) => (
+                <li key={p}>• {p}</li>
+              ))}
+            </ul>
+          )}
           {running ? (
             <Button variant="secondary" onClick={handleCancel}>
               취소
             </Button>
           ) : (
-            <Button onClick={handleRun} disabled={starting}>
+            <Button onClick={handleRun} disabled={starting || problems.length > 0}>
               <PlayIcon /> 실행하기
             </Button>
           )}
