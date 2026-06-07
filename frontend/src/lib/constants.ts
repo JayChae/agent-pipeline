@@ -25,15 +25,17 @@ export const INPUT_TYPES: { value: InputType; label: string }[] = [
 ];
 
 // 팔레트에서 새 노드를 떨굴 때 채워 넣는 기본 data(4단계에서 사용).
-// `satisfies`로 각 기본값이 타입과 맞는지 지금 검증해 둔다.
+// ⚠ 호출할 때마다 '새' 객체를 반환하는 함수로 둔다 — 고정 객체로 두면 inputSchema·sampleInputs 같은
+//   중첩 배열/객체가 여러 노드에서 같은 인스턴스를 공유해, 한 곳을 제자리 변경하면 전부 오염된다.
+//   반환 타입(`: InputNodeData`)을 명시해 각 기본값이 타입과 맞는지 컴파일 시 검증한다(satisfies 대체).
 export const NODE_DEFAULTS = {
-  input: { inputSchema: [], sampleInputs: {} } satisfies InputNodeData,
-  agent: {
+  input: (): InputNodeData => ({ inputSchema: [], sampleInputs: {} }),
+  agent: (): AgentNodeData => ({
     label: "에이전트",
     model: "anthropic:claude-sonnet-4-6",
     systemPrompt: "",
     userPrompt: "",
     retries: 1,
-  } satisfies AgentNodeData,
-  output: {} satisfies OutputNodeData,
+  }),
+  output: (): OutputNodeData => ({}),
 };

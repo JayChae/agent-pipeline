@@ -6,6 +6,7 @@ import { createBrowserRouter } from "react-router-dom";
 
 import ErrorPage from "@/pages/ErrorPage";
 import PipelinesPage from "@/pages/PipelinesPage";
+import EditorPage from "@/pages/EditorPage";
 import Placeholder from "@/components/Placeholder";
 import {
   pipelinesLoader,
@@ -27,7 +28,7 @@ export const router = createBrowserRouter([
       },
       {
         path: "/editor/new",
-        element: <Placeholder title="에디터(새 파이프라인)" />,
+        element: <EditorPage />, // 빈 캔버스(loader 없음). 그래프 복원은 6단계에서 :pipelineId에 붙인다.
       },
       {
         path: "/editor/:pipelineId",

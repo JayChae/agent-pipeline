@@ -23,13 +23,15 @@ export interface InputField {
 
 // 노드별 data 모양(백엔드가 읽는 키 그대로 — §8에서 상세).
 // status·output은 "실행 중에만" 폴링으로 채우는 런타임 값(저장 시 제거 — §13).
-export interface InputNodeData {
+// ⚠ React Flow v12는 노드 data가 `Record<string, unknown>`을 만족해야 한다(`Node<Data, ...>` 제약).
+//   TS `interface`는 이를 자동 만족하지 못하고 `type` 별칭은 만족하므로 셋 다 type으로 둔다(공식 문서 권장).
+export type InputNodeData = {
   inputSchema: InputField[];
   sampleInputs: Record<string, unknown>;
   status?: NodeStatus;
   output?: unknown;
-}
-export interface AgentNodeData {
+};
+export type AgentNodeData = {
   label: string;
   model: string;
   systemPrompt?: string;
@@ -39,11 +41,11 @@ export interface AgentNodeData {
   fieldId?: string;
   status?: NodeStatus;
   output?: unknown;
-}
-export interface OutputNodeData {
+};
+export type OutputNodeData = {
   status?: NodeStatus;
   output?: unknown;
-}
+};
 
 // ── Pipeline CRUD ──────────────────────────────────────────────
 export interface PipelineSummary {

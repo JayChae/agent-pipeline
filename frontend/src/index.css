@@ -151,3 +151,20 @@
     @apply font-sans;
     }
 }
+
+/* ── React Flow 커스텀 노드 보정 ──────────────────────────────────
+   우리 노드 타입 이름(input/output)이 React Flow '내장' 노드 타입과 겹쳐,
+   기본 노드 박스(.react-flow__node-input 등: 검은 테두리·폭 150px·가운데정렬·선택 시 그림자)가
+   우리 NodeShell(Card) 뒤에 겹쳐 그려진다 → 검은 네모·카드 어긋남·핸들이 카드 안쪽에 찍힘.
+   그 기본 박스를 무력화해 'Card가 곧 노드'가 되게 한다(핸들도 카드 가장자리에 정확히 붙음).
+   ⚠ style.css가 index.css보다 나중에 import되어 우선순위가 높으므로 !important로 확실히 덮는다. */
+.react-flow__node-input,
+.react-flow__node-output {
+  width: auto !important;       /* 150px 고정 해제 → 카드 폭에 맞춤 */
+  padding: 0 !important;
+  border: none !important;      /* 검은 테두리 제거 */
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;  /* 선택 시 기본 그림자 제거(우리 Card의 ring으로 충분) */
+  text-align: left !important;
+}
