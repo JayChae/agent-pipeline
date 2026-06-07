@@ -426,6 +426,8 @@ const router = createBrowserRouter([{
 - `isValidConnection`: 연결 가드(§11) — 자기 자신/역방향(사이클) 연결 방지.
 - 부속: `<Background />`, `<Controls />`, `<MiniMap />`(선택). 캔버스 배경은 `--color-surface`.
 
+> ✅ **실제 구현(4단계 — 설계와 달라진 점)**: ⓐ **상태 소유 = `EditorPage`**, `Canvas`는 props만 받는 **컨트롤드 표면**(내부 `useNodesState`/`useEdgesState` 제거). 3단계 메모의 "Canvas 내부 보유 → 5·6단계 끌어올림"을 **4단계로 앞당김**(팔레트가 노드 개수를·우 패널이 `selectedNodeId`를 알아야 해서). 한때 `EditorShell`로 한 겹 더 나눴으나 그 훅들엔 Provider가 불필요(`useReactFlow`는 Canvas에만) → **다시 EditorPage로 합침**(Provider는 Canvas를 감싸는 JSX만). ⓑ **`NODE_META`**(`lib/constants.ts`)에 노드별 `{label, icon, single}`을 모아 **팔레트·커스텀 노드 3종·기본 data가 공유**(라벨/아이콘/단일제한 1곳). DnD MIME도 공유 상수 **`RF_DRAG_MIME`**. ⓒ **`createNode(type, position)`** 팩토리(seed·드롭 공유) — id=`crypto.randomUUID?.() ?? 시각+난수`(보안 컨텍스트 밖 폴백), switch `default: throw`로 미지원 타입 방어. seed는 **`useState` 게으른 초기화**로 마운트마다 새 id(모듈 상수 고정 회피). ⓓ `isValidConnection`=RF 공식 prevent-cycles(`getOutgoers` DFS)+`getNodes()/getEdges()` 최신 읽기. ⓔ **선택 해제**: `onPaneClick`(빈 곳)·`onNodesDelete`(삭제 시 죽은 `selectedNodeId` 정리). ⓕ DnD는 `dataTransfer.setData`(데스크톱 전제 §13).
+
 ### 7-3. 커스텀 노드 (`nodes/`) — `NodeShell` 재사용
 
 3종 모두 같은 껍데기(`NodeShell`)를 쓰고 내용만 다르게 → 코드 중복 제거(원칙 ①).

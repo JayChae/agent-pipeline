@@ -20,7 +20,7 @@
 | **1** | 셋업 (shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS) | `bg-brand-green` 버튼이 초록 pill로 보임 | ✅ |
 | **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ✅ |
 | **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ✅ |
-| **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ⬜ |
+| **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ✅ |
 | **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ⬜ |
 | **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ⬜ |
 | **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ⬜ |
@@ -50,7 +50,7 @@
 - [x] `nodeTypes`는 **모듈 스코프 상수**(`nodeTypes.ts`). 컴포넌트 안에서 만들면 무한 리렌더 — 3단계
 - [x] 훅(`useReactFlow`/`updateNodeData`/`screenToFlowPosition`)은 전부 `<ReactFlowProvider>` 안에서 — 3단계
 - [ ] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
-- [ ] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
+- [x] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
 - [ ] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피) — 3·5단계
 - [ ] 폴링 반영은 `onDelta`가 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌ — 7단계
 - [ ] 저장(`toObject()`) 전에 런타임 필드(`status`/`output`) 제거 — 6단계
@@ -120,13 +120,15 @@
 
 - **할 일**: 좌측 팔레트에서 노드를 끌어다 캔버스에 떨구고(drop), 노드끼리 연결(edge)한다.
 - **방법**:
-  - [ ] **`editor/Palette.tsx`** — Input/Agent/Output 3종을 **드래그 카드**(shadcn Card)로. `onDragStart`에서 `event.dataTransfer.setData("application/reactflow", nodeType)`.
-  - [ ] **Input/Output 1개 제한** — 캔버스에 이미 있으면 해당 팔레트 항목을 **disabled** 처리(2개 만드는 실수 사전 차단 — [§7-1](./Frontend-Design.md)·[§11](./Frontend-Design.md)).
-  - [ ] **Canvas `onDrop`** — ⚠ `screenToFlowPosition(clientX, clientY)`로 좌표 변환(§0) → 그 타입의 새 노드를 기본 data와 함께 추가.
-  - [ ] **Canvas `onConnect`** — 엣지 추가.
-  - [ ] **Canvas `isValidConnection`** — 자기 자신/역방향(사이클) 연결 차단(구조 가드만, 스키마 일치 강제 ❌ — [§11](./Frontend-Design.md)).
-  - [ ] **Canvas `onNodeClick`** — `setSelectedNodeId(node.id)`(우 패널용 상태, 5단계에서 사용).
-- **검증**: 팔레트에서 Agent를 드롭하고 **Input→Agent→Output**으로 연결된다. Input/Output을 2개째 만들려 하면 팔레트가 비활성이다.
+  - [x] **`editor/Palette.tsx`** — Input/Agent/Output 3종을 **드래그 카드**(shadcn Card)로. `onDragStart`에서 `event.dataTransfer.setData("application/reactflow", nodeType)`.
+  - [x] **Input/Output 1개 제한** — 캔버스에 이미 있으면 해당 팔레트 항목을 **disabled** 처리(2개 만드는 실수 사전 차단 — [§7-1](./Frontend-Design.md)·[§11](./Frontend-Design.md)).
+  - [x] **Canvas `onDrop`** — ⚠ `screenToFlowPosition(clientX, clientY)`로 좌표 변환(§0) → 그 타입의 새 노드를 기본 data와 함께 추가.
+  - [x] **Canvas `onConnect`** — 엣지 추가.
+  - [x] **Canvas `isValidConnection`** — 자기 자신/역방향(사이클) 연결 차단(구조 가드만, 스키마 일치 강제 ❌ — [§11](./Frontend-Design.md)).
+  - [x] **Canvas `onNodeClick`** — `setSelectedNodeId(node.id)`(우 패널용 상태, 5단계에서 사용).
+- **검증**: 팔레트에서 Agent를 드롭하고 **Input→Agent→Output**으로 연결된다. Input/Output을 2개째 만들려 하면 팔레트가 비활성이다. ✅ `tsc -b`+`vite build`+`eslint` 통과.
+
+> ✅ **구현 메모(4단계 — 설계와 달라진 점 / 리뷰·`/simplify` 반영 후 최종)**: ⓐ **상태 소유 = `EditorPage`**, `Canvas`는 props만 받는 **컨트롤드 표면**(내부 `useNodesState`/`useEdgesState` 제거). 상태 끌어올림을 **4단계로 앞당김**(팔레트가 노드 개수를·우 패널이 `selectedNodeId`를 알아야 해서). 한때 `EditorShell`로 한 겹 더 나눴으나 그 훅들은 `<ReactFlowProvider>`가 불필요(`useReactFlow`는 Canvas에만) → `/simplify`에서 **EditorPage로 합침**(Provider는 Canvas를 감싸는 JSX만). ⓑ **`NODE_META`**(`lib/constants.ts`)에 노드별 `{label, icon, single}`을 모아 **팔레트·커스텀 노드 3종·기본 data가 공유**(라벨/아이콘/단일제한 1곳) + DnD MIME 공유 상수 **`RF_DRAG_MIME`**. ⓒ **`createNode(type, position)`** 팩토리(seed·드롭 공유) — id=`crypto.randomUUID?.() ?? 시각+난수`(보안 컨텍스트 밖 폴백), switch `default: throw`로 미지원 타입 방어. seed는 **`useState` 게으른 초기화**(모듈 상수 고정 회피 → 마운트마다 새 id). ⓓ `isValidConnection`=RF 공식 **prevent-cycles**(`getOutgoers` DFS)+`getNodes()`/`getEdges()`로 **최신 그래프** 읽어 stale closure 회피. ⓔ **선택 해제**: `onPaneClick`(빈 곳 클릭)·`onNodesDelete`(노드 삭제 시 죽은 `selectedNodeId` 정리 → 5단계 패널이 유령 노드 안 읽음). ⓕ `onDragOver` `preventDefault()` 필수(없으면 `onDrop` 안 뜸) + `onDrop`에 Input/Output **2차 방어** 가드. ⓖ DnD는 `dataTransfer.setData`(공식 최신 예제의 DnD context 대신 — **데스크톱 전제** §13). ⓗ 우 패널은 5단계까지 placeholder(선택 노드 id 일부 표시로 `onNodeClick` 배선 확인).
 
 ---
 

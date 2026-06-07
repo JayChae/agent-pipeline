@@ -1,25 +1,49 @@
 // 에디터 화면 — 캔버스 + 3분할 셸(툴바/팔레트/캔버스/속성패널).
-// 지금(3단계)은 골격만: 캔버스에 Input·Output 기본 노드가 보이고 드래그 이동되면 끝.
-// 팔레트(4)·속성 패널(5)·저장/실행(6·7)은 자리만 잡아 두고 다음 단계에서 채운다.
-import { ReactFlowProvider } from "@xyflow/react";
+// 4단계: 팔레트에서 노드를 드롭하고 노드끼리 연결한다. 상태(nodes/edges/선택)는 여기가 소유.
+// 속성 패널(5)·저장/실행(6·7)은 자리만 잡아 두고 다음 단계에서 채운다.
+import { useState } from "react";
+import { ReactFlowProvider, useNodesState, useEdgesState } from "@xyflow/react";
+import type { Edge, NodeMouseHandler, OnNodesDelete } from "@xyflow/react";
 import { Link } from "react-router-dom";
 import { ArrowLeftIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { NODE_DEFAULTS } from "@/lib/constants";
+import { createNode } from "@/lib/constants";
 import Canvas from "@/editor/Canvas";
+import Palette from "@/editor/Palette";
 import type { AppNode } from "@/editor/nodeTypes";
 
 // /editor/new가 미리 깔아두는 기본 노드 — Input 1개(왼쪽) + Output 1개(오른쪽).
-// data는 NODE_DEFAULTS를 '호출'해 매번 새 객체로 만든다(공유 참조 오염 방지 — constants.ts 주석 참고).
-const SEED_NODES: AppNode[] = [
-  { id: "input-1", type: "input", position: { x: 80, y: 160 }, data: NODE_DEFAULTS.input() },
-  { id: "output-1", type: "output", position: { x: 520, y: 160 }, data: NODE_DEFAULTS.output() },
-];
+// ⚠ 함수로 둔다(모듈 상수 ❌): 모듈 1회 평가면 seed id가 세션 내내 고정돼, createNode의 '매번 고유 id'
+//   취지에 어긋난다(6단계 저장 후 같은 세션 두 파이프라인이 seed id 충돌). 아래 useState 게으른
+//   초기화로 마운트마다 새 id를 1회만 생성한다.
+function createSeedNodes(): AppNode[] {
+  return [createNode("input", { x: 80, y: 160 }), createNode("output", { x: 520, y: 160 })];
+}
 
 export default function EditorPage() {
+  // seed는 useState 게으른 초기화로 '마운트마다 1회' 생성 → /editor/new를 다시 열면 새 id를 받는다.
+  const [initialNodes] = useState(createSeedNodes);
+  // 직접 드는 상태(원칙 ②): nodes/edges(React Flow 훅) + 선택 노드 id(우 패널용, 5단계 소비).
+  const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>(initialNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  // 팔레트가 쓰는 '존재하는 타입 집합' — 노드 배열 전체가 아니라 멤버십만 넘겨 위치 변경과 분리(원칙 ②).
+  const takenTypes = new Set(nodes.map((n) => n.type));
+
+  // 노드 클릭 → 우 패널이 편집할 노드 id 저장(5단계에서 패널이 읽는다).
+  const onNodeClick: NodeMouseHandler<AppNode> = (_event, node) => setSelectedNodeId(node.id);
+  // 빈 캔버스 클릭 → 선택 해제.
+  const onPaneClick = () => setSelectedNodeId(null);
+  // 노드 삭제(Backspace/Delete) 시 죽은 선택 id 정리(없으면 5단계 패널이 사라진 노드를 읽어 오류).
+  const onNodesDelete: OnNodesDelete<AppNode> = (deleted) => {
+    if (deleted.some((n) => n.id === selectedNodeId)) setSelectedNodeId(null);
+  };
+
+  // Provider는 useReactFlow(screenToFlowPosition 등)를 쓰는 Canvas를 감싸기만 하면 된다(§13).
+  // 상태 훅(useNodesState 등)은 Provider 밖에서도 동작하므로 여기 EditorPage가 그대로 든다.
   return (
-    // 훅(useReactFlow 등)을 쓰려면 전체를 Provider로 감싸야 한다(§13).
     <ReactFlowProvider>
       <div className="flex h-svh flex-col bg-surface">
         {/* 상단 툴바 — 저장/실행은 6·7단계에서 채운다. 지금은 뒤로가기만. */}
@@ -35,17 +59,26 @@ export default function EditorPage() {
         {/* 본문 3분할: 팔레트(좌) / 캔버스(중) / 속성 패널(우).
             min-h-0 필수 — 없으면 캔버스가 0 높이로 collapse돼 노드가 안 보인다. */}
         <div className="flex min-h-0 flex-1">
-          <aside className="w-56 shrink-0 border-r border-hairline bg-canvas p-4 text-sm text-steel">
-            팔레트 — 4단계
-          </aside>
+          <Palette takenTypes={takenTypes} />
 
           {/* relative: Controls/MiniMap(절대배치)을 이 영역 안에 가둔다. min-w-0: 캔버스가 줄어들 수 있게. */}
           <main className="relative min-w-0 flex-1">
-            <Canvas initialNodes={SEED_NODES} />
+            <Canvas
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              setNodes={setNodes}
+              setEdges={setEdges}
+              onNodeClick={onNodeClick}
+              onPaneClick={onPaneClick}
+              onNodesDelete={onNodesDelete}
+            />
           </main>
 
           <aside className="w-80 shrink-0 border-l border-hairline bg-canvas p-4 text-sm text-steel">
             속성 패널 — 5단계
+            {selectedNodeId && <span className="block text-xs">선택됨: {selectedNodeId.slice(0, 8)}</span>}
           </aside>
         </div>
       </div>
