@@ -2,10 +2,6 @@
 
 A web-based node editor and agent workflow execution/monitoring system that allows users to visually design, execute, and monitor workflows by assembling and connecting AI agents like components via drag-and-drop.
 
-## Design Systems
-
-Refer to [./DESIGN.md](https://www.google.com/search?q=./DESIGN.md)
-
 ## References
 
 Always check the official documentation before developing!
