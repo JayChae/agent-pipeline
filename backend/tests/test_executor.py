@@ -50,6 +50,34 @@ def test_execute_end_to_end_in_memory_emit():
     assert set(done) >= {"output", "tokens", "cost", "duration_ms", "attempts"}
     assert isinstance(done["cost"], float)
     assert done["tokens"] > 0  # TestModel도 usage 추정치를 채워줌
+    # 도구를 안 켠 Agent는 done에 tool_calls 키가 아예 없다(하위호환 — 기존 페이로드와 동일).
+    assert "tool_calls" not in done
+
+
+def test_execute_emits_tool_calls_when_agent_has_tools():
+    """도구를 켠 Agent는 done.data.tool_calls에 호출 내역(이름·인자·반환)이 실린다(§4).
+
+    TestModel은 붙은 도구를 자동 호출하므로(conftest가 DEMO_DELAY_SECONDS=0), 두 데모 툴이
+    모두 호출돼 {name, args(dict), result(str)} 형태로 잡힌다.
+    """
+    import copy
+
+    graph = copy.deepcopy(GRAPH)  # 공유 SAMPLE_GRAPH를 더럽히지 않게 사본에 도구를 켠다
+    agent_node = next(n for n in graph["nodes"] if n["id"] == "ag")
+    agent_node["data"]["tools"] = ["download_file", "register_followup"]
+
+    events = []
+
+    async def emit(node_id, event, data):
+        events.append((node_id, event, data))
+
+    asyncio.run(execute(graph, INPUTS, emit, model_override=TestModel()))
+
+    done = next(d for (nid, ev, d) in events if nid == "ag" and ev == EVENT_DONE)
+    tool_calls = done["tool_calls"]
+    assert {tc["name"] for tc in tool_calls} == {"download_file", "register_followup"}
+    assert all(isinstance(tc["args"], dict) for tc in tool_calls)
+    assert all(isinstance(tc["result"], str) for tc in tool_calls)
 
 
 def test_execute_writes_logevents_and_run_totals(tmp_path, monkeypatch):

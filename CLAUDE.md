@@ -14,7 +14,6 @@ Always check the official documentation before developing!
 - React Flow v12: https://reactflow.dev/ (custom nodes, drag&drop, `updateNodeData`, `toObject`)
 - FastAPI SSE: `StreamingResponse(media_type="text/event-stream")`, `sse-starlette`
 - SQLModel: https://sqlmodel.tiangolo.com/ (JSON 컬럼 = `Field(sa_column=Column(JSON))`)
-- jsonschema: https://python-jsonschema.readthedocs.io/ (`validate(data, schema)` — 출력 검증, §4·§7)
 - shadcn ui: (https://ui.shadcn.com/docs/components/)
 
 # guidelines

@@ -54,6 +54,13 @@ export interface PipelineResponse extends PipelineSummary {
 export type RunStatus = "running" | "done" | "error";
 export type NodeStatus = "running" | "done" | "error"; // 노드 1개의 상태
 
+// done일 때만 채워지는, 이 노드가 호출한 도구 1건(백엔드 schemas.ToolCall 그대로).
+export interface ToolCall {
+  name: string; // 백엔드 tool id (TOOL_OPTIONS의 id와 일치 → 사람이 읽을 라벨로 매핑)
+  args: Record<string, unknown>;
+  result?: string | null;
+}
+
 export interface NodeState {
   status: NodeStatus;
   label?: string; // 실행 당시의 표시 이름(node_label) — 로그 상세가 UUID 대신 보여준다. 옛 실행엔 없을 수 있음
@@ -63,6 +70,7 @@ export interface NodeState {
   duration_ms?: number;
   attempts?: number;
   message?: string; // error일 때 실패 사유
+  tool_calls?: ToolCall[]; // 이 노드가 호출한 도구들(없으면 키 없음). 실행 화면에 노출
 }
 
 // final_result는 status에 따라 의미가 다르다(⚠ 오버로드):

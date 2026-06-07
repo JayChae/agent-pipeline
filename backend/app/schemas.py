@@ -23,13 +23,22 @@ class RunStartResponse(BaseModel):
     run_id: int
 
 
+class ToolCall(BaseModel):
+    """done 이벤트에 실리는 도구 호출 1건 — 이름·인자·반환(§4). LogEvent.data(JSON)에서 그대로 복원."""
+
+    name: str
+    args: dict
+    result: str | None = None         # 짝지어진 반환이 없으면(드묾) None
+
+
 class NodeState(BaseModel):
     """폴링 응답에서 노드 1개의 최신 상태. LogEvent.data를 그대로 펼친 모양이라
     done 행에만 채워지는 필드(output·tokens 등)는 전부 선택값으로 둔다.
 
     주의: pydantic 기본값(extra="ignore")이라 여기 정의되지 않은 LogEvent.data 키는
     이 응답에서 조용히 사라진다. 새 이벤트 필드를 emit에 추가할 때(예: Phase 2 Router의
-    status="skipped", Phase 6 도구 관련 키)는 프론트에 보이도록 여기에도 필드를 같이 추가할 것."""
+    status="skipped")는 프론트에 보이도록 여기에도 필드를 같이 추가할 것
+    (도구 호출 tool_calls는 이 규칙대로 아래에 추가됨 — Phase 6)."""
 
     status: str                       # running | done | error
     label: str | None = None          # 실행 당시의 표시 이름(node_label) — 로그 상세가 UUID 대신 보여준다
@@ -39,6 +48,7 @@ class NodeState(BaseModel):
     duration_ms: int | None = None
     attempts: int | None = None
     message: str | None = None        # error 이벤트의 실패 사유(그 외 이벤트엔 없음)
+    tool_calls: list[ToolCall] | None = None   # 이 노드가 호출한 도구들(없으면 키 없음→None). 실행 화면 노출
 
 
 class RunStatusResponse(BaseModel):

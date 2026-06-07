@@ -5,7 +5,13 @@ DB 기록(runlog.py)과 분리해 둔다 — "DB를 모르는" executor 경로�
 """
 
 from genai_prices import calc_price
-from pydantic_ai.messages import ModelRequest, RetryPromptPart
+from pydantic_ai.messages import (
+    BaseToolCallPart,
+    BaseToolReturnPart,
+    ModelRequest,
+    ModelResponse,
+    RetryPromptPart,
+)
 
 
 def _split_model(model_str: str) -> tuple[str, str]:
@@ -52,3 +58,36 @@ def compute_metrics(result, model_str: str, duration_ms: int) -> dict:
         "duration_ms": duration_ms,
         "attempts": _count_attempts(result),
     }
+
+
+def extract_tool_calls(result) -> list[dict]:
+    """실행 기록에서 '어떤 툴이 어떤 인자로 호출돼 무엇을 반환했는지'를 호출 순서대로 뽑는다.
+
+    done 이벤트 data에 실어 실행 화면에 노출한다(§4·§7). _count_attempts와 같은
+    all_messages() 순회 패턴 — 순수 함수라 DB를 모른다.
+
+    매칭: 반환은 ModelRequest에, 호출은 ModelResponse에 들어 있고 tool_call_id로 짝지어진다.
+    먼저 id→반환문자열 맵을 만든 뒤, 메시지 순서대로 호출을 훑어 순서가 보존된 리스트를 만든다
+    (멀티스텝=ModelResponse가 여러 개여도 그대로 이어진다).
+
+    Base* 부모 클래스로 매칭한다 — 평범한 함수 툴(ToolCallPart/ToolReturnPart)뿐 아니라
+    네이티브·빌트인 툴(NativeTool*Part) 같은 다른 종류까지 한꺼번에 잡기 위해서(향후 대비).
+    RetryPromptPart(도구 재시도)는 BaseToolReturnPart의 서브클래스가 아니라 끌려오지 않는다(확인됨).
+    """
+    # 1) id → 반환 문자열. model_response_str()은 None=''·dict=JSON으로 항상 str을 돌려준다(예외 없음).
+    returns: dict[str, str] = {
+        p.tool_call_id: p.model_response_str()
+        for m in result.all_messages()
+        if isinstance(m, ModelRequest)
+        for p in m.parts
+        if isinstance(p, BaseToolReturnPart)
+    }
+    # 2) 호출을 메시지·파트 순서대로 → {name, args, result}. 짝 없는 호출(반환 누락)은 result=None.
+    #    args_as_dict()는 JSON 문자열·dict·빈 값·깨진 JSON을 모두 dict로 정규화한다(예외 없음).
+    return [
+        {"name": p.tool_name, "args": p.args_as_dict(), "result": returns.get(p.tool_call_id)}
+        for m in result.all_messages()
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+        if isinstance(p, BaseToolCallPart)
+    ]

@@ -21,7 +21,7 @@ from app.graph import (
     topo_sort,
     validate_graph,
 )
-from app.metrics import compute_metrics
+from app.metrics import compute_metrics, extract_tool_calls
 from app.models import (
     EVENT_DONE,
     EVENT_ERROR,
@@ -126,8 +126,14 @@ async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, 
         duration_ms = int((perf_counter() - t0) * 1000)
 
         metrics = compute_metrics(result, node["data"]["model"], duration_ms)
+        # 어떤 툴이 어떤 인자로 호출돼 무엇을 반환했는지(§4·§7). 빈 리스트면 키 자체를 빼 → 툴 없는
+        # Agent는 기존 done 페이로드와 동일(하위호환). NodeState extra="ignore"라 키가 없으면 필드도 안 생긴다.
+        tool_calls = extract_tool_calls(result)
         # status:done을 함께 실어 폴링이 "노드별 최신 status"를 모든 노드에서 동일하게 읽게 한다.
-        await emit_state(EVENT_DONE, {"status": STATUS_DONE, "output": result.output, **metrics})
+        done_data = {"status": STATUS_DONE, "output": result.output, **metrics}
+        if tool_calls:
+            done_data["tool_calls"] = tool_calls
+        await emit_state(EVENT_DONE, done_data)
         return result.output
 
     raise ValueError(f"알 수 없는 노드 타입: {ntype!r}")

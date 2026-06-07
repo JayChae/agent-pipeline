@@ -26,7 +26,7 @@
 | **3** | 서브플로우(조립·중첩) — Subflow 노드 + 실행 전 flatten | ⬜ 계획 (§4·§7) |
 | **4** | 프로덕션(자동 실행) — 큐(Run 재사용) + 단일 워커 + graph 스냅샷 | ⬜ 계획 (§13) |
 | **5** | 루프 — Loop 노드 + 경계 while + maxIterations | ⬜ 계획 (§4·§7) |
-| **6** | 도구 — Agent에 tools attach (`data.tools` + TOOL_REGISTRY) | 🔵 **데모 구현** — 핵심 attach·검증·프론트 토글 동작(깡통 툴 2개). 툴 호출 로그 노출은 보류 (§4·§7) |
+| **6** | 도구 — Agent에 tools attach (`data.tools` + TOOL_REGISTRY) | 🔵 **데모 구현** — 핵심 attach·검증·프론트 토글 동작(깡통 툴 2개) + **툴 호출 로그 노출**(이름·인자·반환). delegation usage 합산은 보류 (§4·§7) |
 | **7** | 프론트 에디터 — 커스텀 노드 + 캔버스 + 속성 패널 + 실행 플레이그라운드 + 로그 화면 | 🔵 **구현 중** (MVP 도달 — §3·§8 / [Frontend-Design.md](./Frontend-Design.md)) |
 
 > 본문에서 **✅ 구현됨 / 🔵 구현 중 / ⬜ 계획 / ⛔ 제거**를 명시합니다. 계획 항목은 "어떻게 얹힐지"까지 설계해 두되 코드엔 아직 없습니다.
@@ -146,12 +146,12 @@ agent-system/
 │  │  ├─ graph.py           # validate_graph·graph_error·topo_sort·build_deps·gather_upstream·node_label ✅
 │  │  ├─ agent_factory.py   # node.data -> Agent (범용 빌드 + NodeDeps{input_text} + output_type=str + tools attach) ✅
 │  │  ├─ tools.py           # TOOL_REGISTRY — Agent에 붙는 도구 함수 모음(Phase 6 데모: 깡통 툴 2개, async 지연) 🔵
-│  │  ├─ metrics.py         # 결과 -> 요약지표(토큰·비용·재시도). 순수함수, DB 무관     ✅
+│  │  ├─ metrics.py         # 결과 -> 요약지표(토큰·비용·재시도) + 도구 호출(extract_tool_calls). 순수함수, DB 무관 ✅
 │  │  ├─ runlog.py          # emit = LogEvent 1행 기록 + seq 채번 + run 합계 누적      ✅
 │  │  ├─ sample_graph.py    # 공용 샘플 그래프 + 입력(run_cli·테스트가 공유)            ✅
 │  │  └─ run_cli.py         # 눈으로 확인용 CLI 러너(하드코딩 그래프 end-to-end)        ✅
 │  │  # (계획) flatten_graph(§7-Subflow)·router/loop 핸들러는 위 파일에 함수로 추가
-│  ├─ tests/                # 42개 통과 (graph·agent_factory·executor·api_runs·api_pipelines + conftest: 도구 지연 0) ✅
+│  ├─ tests/                # 49개 통과 (graph·agent_factory·executor·metrics·api_runs·api_pipelines + conftest: 도구 지연 0) ✅
 │  ├─ .env.example          # ANTHROPIC_API_KEY=, OPENAI_API_KEY=, RUN_TIMEOUT_SECONDS=
 │  └─ pyproject.toml        # 의존성
 ├─ frontend/                # 🔵 Phase 7 구현 중 (Vite+React+TS+@xyflow/react+shadcn) — 상세는 Frontend-Design.md
@@ -303,7 +303,7 @@ class LogEvent(SQLModel, table=True):       # 실행 이벤트 1개 = 1행 (노�
 > **주의 — 시각(naive UTC)·외래키(`PRAGMA foreign_keys=ON`)**: SQLite는 tz를 저장 못 해 naive로 통일(비교 TypeError 방지). FK는 기본 OFF라 연결마다 PRAGMA로 켜야 강제됨(db.py의 connect 리스너).
 
 > **로그 입자**: 폴링 MVP는 노드별 **상태(running/done)·최종 출력 + 요약 지표**를 LogEvent로 남긴다(노드당 몇 행).
-> `done` 이벤트 `data`에 `{ status, output, tokens, cost, duration_ms, attempts }`를 함께 기록(토큰은 `result.usage`, 비용은 `genai_prices.calc_price`, attempts는 `RetryPromptPart`+1). run 합계는 `Run.total_tokens`·`total_cost`에 누적(runlog). **error 이벤트 data에도 `status:"error"`+`message`**를 실어 폴링이 분기 없이 읽음. (⬜ 계획: Router skip은 `status:"skipped"` 1행.)
+> `done` 이벤트 `data`에 `{ status, output, tokens, cost, duration_ms, attempts }`를 함께 기록(토큰은 `result.usage`, 비용은 `genai_prices.calc_price`, attempts는 `RetryPromptPart`+1). 도구를 쓴 노드는 `tool_calls`(`extract_tool_calls`)도 같은 `data`에 임베드(비면 키 생략 → 하위호환). run 합계는 `Run.total_tokens`·`total_cost`에 누적(runlog). **error 이벤트 data에도 `status:"error"`+`message`**를 실어 폴링이 분기 없이 읽음. (⬜ 계획: Router skip은 `status:"skipped"` 1행.)
 
 ---
 
@@ -385,7 +385,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 ```
 
 `run_node`는 노드 종류로 분기(Input/Agent/Output) → Agent는 `build_agent(node.data)`로 생성 → `agent.run()` 1회 →
-시작·종료에 `emit`으로 상태(running/done)를 남기고, 종료 시 요약지표(`metrics.compute_metrics`)를 동봉. 노드 전체는
+시작·종료에 `emit`으로 상태(running/done)를 남기고, 종료 시 요약지표(`metrics.compute_metrics`)와 도구 호출 내역(`metrics.extract_tool_calls`)을 동봉. 노드 전체는
 `async with asyncio.timeout(timeout)`으로 wall-clock 상한(비용 안전핀).
 
 **상태 매핑**: 노드 시작 → `running` / 노드 종료 → `done`(+출력) / 예외 → `error`. (⬜ Router skip → `skipped`. SSE 토큰/툴은 나중.)
@@ -396,7 +396,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
   > 🛑 **3가지 함정(검증이 잡음)**: ① `out is EXCLUDED`를 `out is not None`보다 **먼저** 검사(아니면 `EXCLUDED` 센티넬이 `gather_upstream_outputs`·`inject_context`를 타고 텍스트로 새어 들어감). ② skip 술어는 "활성 입력 0개"가 아니라 "**incoming ≥1인데 전부 비활성**"(Input 보호). ③ 현재 코드는 `sourceHandle`을 안 읽으므로 "1줄"이 아니라 **생산자 마킹 + 소비자 핸들 인지 + 루트 예외**의 3-파트 변경. `topo_sort`·`validate_graph`는 불변.
 - **Subflow(Phase 3) — 실행 전 변환**: `execute` 첫 줄에 `graph = flatten_graph(graph, load_pipeline)` 한 줄. `flatten_graph`(순수 함수)가 Subflow 노드를 자식 nodes/edges로 치환(자식 id에 `{subflowId}/` 접두사) → 결과는 **평범한 단일 DAG**라 topo_sort·폴링·토큰 합산이 그대로 동작(재귀 execute의 emit 접두사·node_id 충돌·메트릭 부재를 회피). `load_pipeline`은 DB 접근이라 **선택 인자**로 주입(seam 순수성). 안전핀: `MAX_SUBFLOW_DEPTH` + 방문 pipelineId 집합(순환 방지).
 - **Loop(Phase 5) — 새 핸들러**: Loop의 `run_node`가 `for i in range(maxIterations): out = await execute(body, …); if satisfies(out, until): break`. **`maxIterations` 필수**(timeout은 노드 1회 상한이지 루프 횟수 상한이 아님). `ModelRetry`(per-agent 게이트)와 혼동 금지.
-- **Tool(Phase 6, 🔵 데모 구현) — Agent에 attach**: `build_agent`가 `data.tools`의 id를 `TOOL_REGISTRY`(`tools.py`)에서 함수로 찾아 `Agent(tools=[...])`로 붙인다(공식 문서: RunContext 없는 plain tool은 평범한 함수 리스트를 그대로 전달, async도 가능). 개발자가 레지스트리에 구현, 비개발자는 우 패널 **토글**로 켠다. **방어 2단**(model 검사와 같은 패턴): `validate_graph`가 레지스트리에 없는 tool id를 **실행 전 거부**하고, `build_agent`는 손상·옛 그래프(비-리스트·중복·미등록 id)를 조용히 무시한다. 데모 툴 2개(`download_file`·`register_followup`)는 **항상 성공하는 async 깡통**(실제처럼 `asyncio.sleep` 지연, 테스트는 conftest가 0으로). **보류(⬜)**: 어떤 툴이 어떤 인자로 호출됐는지 로그/실행 화면 노출(`emit`·`NodeState` 확장), delegation usage 합산.
+- **Tool(Phase 6, 🔵 데모 구현) — Agent에 attach**: `build_agent`가 `data.tools`의 id를 `TOOL_REGISTRY`(`tools.py`)에서 함수로 찾아 `Agent(tools=[...])`로 붙인다(공식 문서: RunContext 없는 plain tool은 평범한 함수 리스트를 그대로 전달, async도 가능). 개발자가 레지스트리에 구현, 비개발자는 우 패널 **토글**로 켠다. **방어 2단**(model 검사와 같은 패턴): `validate_graph`가 레지스트리에 없는 tool id를 **실행 전 거부**하고, `build_agent`는 손상·옛 그래프(비-리스트·중복·미등록 id)를 조용히 무시한다. 데모 툴 2개(`download_file`·`register_followup`)는 **항상 성공하는 async 깡통**(실제처럼 `asyncio.sleep` 지연, 테스트는 conftest가 0으로). **툴 호출 로그 노출(✅)**: 실행이 끝난 뒤 `metrics.extract_tool_calls`가 `result.all_messages()`를 훑어(=`_count_attempts`와 같은 순회) 호출(ModelResponse의 `ToolCallPart`)과 반환(ModelRequest의 `ToolReturnPart`)을 `tool_call_id`로 짝지어 `{name, args, result}` 리스트를 만들고, **기존 `done` 이벤트 data에 `tool_calls` 키로 임베드**한다(비어 있으면 키 자체를 빼 하위호환). `NodeState`/프론트 `RunView`에 필드를 더해 노드별로 접이식(`<details>`)으로 보여준다 — 새 이벤트 타입·DB 마이그레이션·폴링 집계 변경 없음. **보류(⬜)**: delegation usage 합산.
 
 > **확장 대비(선택)**: `run_node`의 if/elif를 `NODE_HANDLERS` dict 디스패치로 리팩터(동작 불변)해 두면 새 노드 추가가 "함수 1개 + 한 줄"로 끝난다. (현재는 아직 if/elif.)
 
@@ -453,7 +453,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 | **3** | **서브플로우** (`flatten_graph` + execute `load_pipeline` 인자 + depth/cycle 가드 + `/pipelines/{id}/io`) | 부모-자식이 단일 DAG로 펼쳐져 실행, 순환 ValueError | ⬜ |
 | **4** | **프로덕션** (Run에 `graph_snapshot`/`pending`[Alembic 1회] + `app/worker.py` 단일 워커 + 내부 API 키) | enqueue된 pending을 워커가 done으로 마감 | ⬜ |
 | **5** | **루프** (Loop 노드 + 경계 while + maxIterations + until 미정의 동작 명시) | until 충족/maxIterations 도달로 종료(무한 없음) | ⬜ |
-| **6** | **도구** (`TOOL_REGISTRY` + build_agent attach + validate_graph tool id 검증; ⬜ delegation usage 합산·툴 호출 로그) | 도구가 Agent에 등록·호출됨(데모 깡통 툴 2개) | 🔵 |
+| **6** | **도구** (`TOOL_REGISTRY` + build_agent attach + validate_graph tool id 검증 + `extract_tool_calls`→done.tool_calls→RunView 노출; ⬜ delegation usage 합산) | 도구가 Agent에 등록·호출되고 실행 화면에 이름·인자·반환이 보임(데모 깡통 툴 2개) | 🔵 |
 | **7** | **프론트 에디터** (커스텀 노드 + 캔버스 + 속성 패널[label·model·프롬프트] + 실행 플레이그라운드 + 로그 화면 + isValidConnection) | 비개발자가 직접 조립·편집·실행 | 🔵 |
 
 > **백엔드 선행 후보 → ✅ 완료**: Phase 7의 일부인 **Pipeline CRUD API(`/api/pipelines`)** 와 **실행 이력 목록 API(`GET /api/runs`)** 를 프론트보다 먼저 백엔드만으로 떼어내 구현했다(§6). 남은 Phase 7은 이 API들을 쓰는 **프론트 에디터**이고, **MVP(목록·에디터·캔버스·노드 3종·속성 패널·플레이그라운드·로그 화면)까지 도달**했다 — 검증 가드·토스트, 잔여 다듬기는 [Frontend-Design.md](./Frontend-Design.md) 참조.
@@ -485,7 +485,7 @@ async def execute(graph, inputs, emit, model_override=None, timeout=None) -> dic
 ## 12. 검증 방법 (end-to-end)
 
 1. **백엔드 기동**: `cd backend && uvicorn app.main:app --reload`. `/docs` 라우트 + 시작 시 `dev.db`·3테이블·WAL 생성 확인.
-2. **단위/통합**: `pytest` (현재 **42개 통과**). 핵심: `build_deps`(inputs["input"] 텍스트 추출), `gather_upstream`(label 집계), `validate_graph`(Input/Output 개수·label 고유·model 필수·미등록 tool id 거부·끊긴 엣지), **도구**(`agent_factory`: tools 등록·None/문자열/중복 방어, `graph`: 미등록 id 거부), Pipeline CRUD(`api_pipelines`: 저장↔복원·부분수정·null graph·soft delete), 실행 이력 목록(`api_runs`: `GET /api/runs` join·필터), end-to-end(`run_cli`의 SAMPLE_GRAPH).
+2. **단위/통합**: `pytest` (현재 **49개 통과**). 핵심: `build_deps`(inputs["input"] 텍스트 추출), `gather_upstream`(label 집계), `validate_graph`(Input/Output 개수·label 고유·model 필수·미등록 tool id 거부·끊긴 엣지), **도구**(`agent_factory`: tools 등록·None/문자열/중복 방어, `graph`: 미등록 id 거부, `metrics`: `extract_tool_calls` tool_call_id 짝짓기·멀티스텝 순서·반환 누락·dict 정규화, `executor`: done.tool_calls 임베드·툴 없으면 키 생략), Pipeline CRUD(`api_pipelines`: 저장↔복원·부분수정·null graph·soft delete), 실행 이력 목록(`api_runs`: `GET /api/runs` join·필터), end-to-end(`run_cli`의 SAMPLE_GRAPH).
 3. **눈으로 확인**: `python -m app.run_cli test` → Input→Agent→Output이 `running→done`으로 흐르고 `final_result`(재질문 텍스트) 출력(API 키 없이 TestModel).
 4. **구조 계약**: `/runs/start`에 구조가 깨진 그래프(Input 2개·사이클·Agent model 누락·미등록 도구 id 등) → **422 거부** 확인.
 5. **실행(폴링)**: 얇은 답변 텍스트로 Run → ~1초 폴링으로 노드 `running→done`, 출력이 텍스트로 채워지고 `final_result`가 합리적.
