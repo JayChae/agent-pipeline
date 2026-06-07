@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | **1** | 셋업 (shadcn + `@/` 별칭 + 디자인 토큰 + RF CSS) | `bg-brand-green` 버튼이 초록 pill로 보임 | ✅ |
 | **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ✅ |
-| **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ⬜ |
+| **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ✅ |
 | **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ⬜ |
 | **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ⬜ |
 | **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ⬜ |
@@ -47,8 +47,8 @@
 > [Frontend-Design.md §13](./Frontend-Design.md) — 한 줄이라도 어기면 "노드가 안 보임 / 무한 리렌더 / 입력 중 노드가 끌려감" 같은 입문자 킬러 버그가 납니다. 해당 단계에서 다시 확인하세요.
 
 - [x] `import '@xyflow/react/dist/style.css'` (없으면 노드 안 보임) — 1단계
-- [ ] `nodeTypes`는 **모듈 스코프 상수**(`nodeTypes.ts`). 컴포넌트 안에서 만들면 무한 리렌더 — 3단계
-- [ ] 훅(`useReactFlow`/`updateNodeData`/`screenToFlowPosition`)은 전부 `<ReactFlowProvider>` 안에서 — 3단계
+- [x] `nodeTypes`는 **모듈 스코프 상수**(`nodeTypes.ts`). 컴포넌트 안에서 만들면 무한 리렌더 — 3단계
+- [x] 훅(`useReactFlow`/`updateNodeData`/`screenToFlowPosition`)은 전부 `<ReactFlowProvider>` 안에서 — 3단계
 - [ ] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
 - [ ] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
 - [ ] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피) — 3·5단계
@@ -101,14 +101,16 @@
 
 - **할 일**: 에디터 페이지 골격(`<ReactFlowProvider>` + 3분할)을 세우고, 캔버스와 커스텀 노드 3종(`NodeShell` 재사용)을 그린다.
 - **방법**:
-  - [ ] **`editor/nodeTypes.ts`** — ⚠ **모듈 스코프 상수** `{ input, agent, output }` (컴포넌트 안에서 만들면 무한 리렌더 — §0).
-  - [ ] **`editor/nodes/NodeShell.tsx`** — 공통 껍데기(아이콘 + 제목 + **상태 뱃지** + `<Handle>`), shadcn Card 기반. 3노드가 재사용(원칙 ①).
-  - [ ] **`InputNode`/`AgentNode`/`OutputNode`** — 핸들 방향만 다르게: Input=출력만(`source`) / Agent=입력1(`target`)+출력1(`source`) / Output=입력만(`target`). 본체는 **요약만**(모델명 등), 편집은 우 패널 ([§7-3](./Frontend-Design.md)).
-  - [ ] **상태 뱃지 색** — `idle`(회색)/`running`(주황·점멸)/`done`(초록)/`error`(분홍·빨강) — `@theme`의 status 토큰 사용.
-  - [ ] **`editor/Canvas.tsx`** — `<ReactFlow>` + `useNodesState`/`useEdgesState` + `onNodesChange`/`onEdgesChange` + `<Background/>`·`<Controls/>`·`<MiniMap/>`(선택), 배경 `--color-surface`.
-  - [ ] **`pages/EditorPage.tsx`** — `<ReactFlowProvider>`로 전체를 감싸고(§0), 3분할 레이아웃 자리 잡기(Toolbar 상단 / Palette 좌 / Canvas 중 / PropertyPanel 우 — 뒤 단계에서 채움).
-  - [ ] **`/editor/new`** — 빈 캔버스에 Input·Output을 **1개씩 미리 배치**.
-- **검증**: `/editor/new`에서 빈 캔버스에 Input/Output 기본 노드가 보이고, 마우스로 **드래그 이동**이 된다.
+  - [x] **`editor/nodeTypes.ts`** — ⚠ **모듈 스코프 상수** `{ input, agent, output }` (컴포넌트 안에서 만들면 무한 리렌더 — §0).
+  - [x] **`editor/nodes/NodeShell.tsx`** — 공통 껍데기(아이콘 + 제목 + **상태 뱃지** + `<Handle>`), shadcn Card 기반. 3노드가 재사용(원칙 ①).
+  - [x] **`InputNode`/`AgentNode`/`OutputNode`** — 핸들 방향만 다르게: Input=출력만(`source`) / Agent=입력1(`target`)+출력1(`source`) / Output=입력만(`target`). 본체는 **요약만**(모델명 등), 편집은 우 패널 ([§7-3](./Frontend-Design.md)).
+  - [x] **상태 뱃지 색** — `idle`(회색)/`running`(주황·점멸)/`done`(초록)/`error`(분홍·빨강) — `@theme`의 status 토큰 사용.
+  - [x] **`editor/Canvas.tsx`** — `<ReactFlow>` + `useNodesState`/`useEdgesState` + `onNodesChange`/`onEdgesChange` + `<Background/>`·`<Controls/>`·`<MiniMap/>`(선택), 배경 `--color-surface`.
+  - [x] **`pages/EditorPage.tsx`** — `<ReactFlowProvider>`로 전체를 감싸고(§0), 3분할 레이아웃 자리 잡기(Toolbar 상단 / Palette 좌 / Canvas 중 / PropertyPanel 우 — 뒤 단계에서 채움).
+  - [x] **`/editor/new`** — 빈 캔버스에 Input·Output을 **1개씩 미리 배치**.
+- **검증**: `/editor/new`에서 빈 캔버스에 Input/Output 기본 노드가 보이고, 마우스로 **드래그 이동**이 된다. ✅ `tsc -b`+`vite build`+`eslint` 통과.
+
+> ✅ **구현 메모(3단계 — 설계와 달라진 점)**: ⓐ `lib/types.ts`의 `*NodeData` 3종을 **`interface`→`type`** 변환 — RF v12 `Node<Data,_>`가 data에 `Record<string,unknown>`을 요구하는데 interface는 이를 자동 만족 못 함(공식 TS 가이드 권장). ⓑ ⚠ 노드 타입명 `input`/`output`이 **RF 내장 노드 타입과 이름 충돌** → 기본 노드 박스(검은 테두리·150px·가운데정렬·선택 그림자)가 우리 Card 뒤에 같이 그려지는 **이중 박스** 발생. `index.css`에서 `.react-flow__node-input/output`를 `!important`로 무력화(style.css가 늦게 import돼 우선순위가 높음) → **Card가 곧 노드**, 핸들이 카드 가장자리에 정렬. ⓒ `NODE_DEFAULTS`를 고정 객체 → **팩토리 함수**(`NODE_DEFAULTS.input()`)로 — 펼쳐 써도 중첩 배열/객체가 공유되지 않게(오염 방지). ⓓ 핸들은 inline style로 크게+연한 초록 점(기본 회색 점이 작아 안 보임). ⓔ 핸들 방향=안쪽 향함(Input source=오른쪽 / Output target=왼쪽) — 연결선이 왼→오로 흐르게. ⓕ `idle`은 `NodeStatus`(계약)에 없어 `status===undefined`를 idle로 폴백(계약 타입 불변). ⓖ `/editor/:pipelineId`는 아직 **Placeholder**(그래프 복원은 6단계) — EditorPage는 `/editor/new`만 연결. ⓗ Canvas가 `nodes`/`edges` 상태를 내부 보유(5·6단계에서 EditorPage로 끌어올림 예정).
 
 ---
 

@@ -6,7 +6,7 @@
 
 | 항목      | 내용                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1·2단계(셋업·기초계층·라우터·목록)는 구현·검증 완료**(§2·§4~§6·§10-1). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
+| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1·2·3단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종)는 구현·검증 완료**(§2·§4~§7·§10-1). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
 | 작성일    | 2026-06-06                                                           |
 | 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 빈 Vite 스캐폴드 |
 | 핵심 원칙 | **shadcn 최대 활용 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** |
@@ -440,6 +440,8 @@ const router = createBrowserRouter([{
 - 노드 본체는 **요약만** 보여준다(예: Agent는 모델명·"출력: 스키마/텍스트"). 자세한 편집은 우 패널에서. → 캔버스가 깔끔.
 
 > ⚠ 노드 안에 `<input>`/`<textarea>`를 두면 **`className="nodrag"`** 필수(없으면 글자 입력 중 노드가 끌려감 — §13). MVP는 노드 본체에 입력칸을 두지 않고 우 패널로 몰아 이 문제를 원천 회피.
+
+> ✅ **실제 구현(3단계)** — ⓐ `lib/types.ts`의 `*NodeData` 3종을 **`interface`→`type`**로 변경: RF v12 `Node<Data, _>`가 data에 `Record<string,unknown>` 만족을 요구하는데 `interface`는 암시적 인덱스 시그니처가 없어 불충족(공식 TS 가이드도 `type` 권장). ⓑ ⚠ **이름 충돌 함정**: 노드 타입명 `input`/`output`이 React Flow **내장 노드 타입**과 같아, 기본 노드 박스 CSS(`.react-flow__node-input` 등 — 검은 테두리·150px·가운데정렬·선택 그림자)가 우리 `NodeShell`(Card) 뒤에 같이 그려진다(이중 박스·핸들 어긋남). → `index.css`에서 해당 클래스를 `!important`로 무력화해 **Card 자체가 노드**가 되게 함(핸들이 카드 가장자리에 정렬). `style.css`가 `index.css`보다 늦게 import돼 우선순위가 높으므로 `!important` 필요. ⓒ 핸들은 inline `style`로 기본(작은 회색 점)보다 크게 + 연한 초록 점으로(눈에 띄게). ⓓ 상태 뱃지: `idle`은 `NodeStatus`(계약)에 없으므로 `status===undefined`를 idle로 폴백(계약 타입은 불변). ⓔ 기본 노드 data는 `constants.ts`의 `NODE_DEFAULTS`를 **팩토리 함수**(`NODE_DEFAULTS.input()`)로 두어 호출마다 새 객체 반환(공유 참조 오염 방지). ⓕ Canvas가 `nodes`/`edges` 상태를 내부 보유(5·6단계에서 EditorPage로 끌어올림 예정), `/editor/:pipelineId`는 6단계까지 Placeholder 유지.
 
 ### 7-4. PropertyPanel (우) — §8에서 폼 상세
 
