@@ -10,6 +10,7 @@ import type {
   OutputNodeData,
 } from "@/lib/types";
 import type { AppNode } from "@/editor/nodeTypes";
+import { newId } from "@/lib/utils";
 
 // 에이전트 모델 선택지(AgentPanel Select용 — §5-4).
 // ⚠ agent_factory 규칙: bare "openai:"는 거부 → "openai-chat:"/"anthropic:"만.
@@ -27,6 +28,44 @@ export const INPUT_TYPES: { value: InputType; label: string }[] = [
   { value: "number", label: "숫자" },
   { value: "boolean", label: "예/아니오" },
   { value: "json", label: "JSON(자유 형식)" },
+];
+
+// AgentPanel의 outputSchema "프리셋 버튼"(D4) — 자주 쓰는 출력 스키마를 한 번에 채워준다.
+// 비개발자가 JSON을 손으로 쓰는 부담을 덜기 위함. 3종은 Architecture §4의 1차 use case 예시 그대로.
+// ⚠ 백엔드 agent_factory 규칙: outputSchema 최상위 type은 반드시 "object".
+export const OUTPUT_SCHEMA_PRESETS: { label: string; schema: object }[] = [
+  {
+    label: "재질문 생성",
+    schema: {
+      type: "object",
+      properties: {
+        missing_info: { type: "string" },
+        followup_questions: { type: "array", items: { type: "string" } },
+      },
+      required: ["missing_info", "followup_questions"],
+    },
+  },
+  {
+    label: "정보 추출",
+    schema: {
+      type: "object",
+      properties: {
+        fields: { type: "object", additionalProperties: { type: "string" } },
+      },
+      required: ["fields"],
+    },
+  },
+  {
+    label: "충분성 검토",
+    schema: {
+      type: "object",
+      properties: {
+        is_sufficient: { type: "boolean" },
+        notes: { type: "string" },
+      },
+      required: ["is_sufficient", "notes"],
+    },
+  },
 ];
 
 // 캔버스 드래그&드롭이 노드 타입을 실어 나르는 dataTransfer MIME 키 — Palette(setData)·Canvas(getData)가 공유.
@@ -62,15 +101,11 @@ export const NODE_DEFAULTS = {
 };
 
 // 새 노드 1개를 만든다 — id·type·position·기본 data를 한데 묶는 유일한 통로(팔레트 드롭 + seed가 공유).
-// ⚠ id는 crypto.randomUUID(): 모듈 카운터(dndnode_0…)와 달리 새로고침·불러오기(6단계) 뒤에도
-//   충돌하지 않는 고유값. 단, randomUUID는 '보안 컨텍스트'(HTTPS·localhost)에서만 존재하므로
-//   평문 HTTP(LAN IP) 접속에 대비해 시각+난수 폴백을 둔다(없으면 모듈 로드 시 TypeError로 흰 화면).
+// id 생성은 newId()(lib/utils) 한 곳에서만 — randomUUID + 평문 HTTP 폴백 로직을 InputField 생성과 공유(중복 제거).
 // switch로 type을 좁혀(discriminated union) data가 각 노드 타입과 정확히 맞물리게 한다.
 //   default: NodeType 밖의 값(미래 타입 누락·드래그 소스 위조)엔 undefined 노드 대신 명확히 throw.
 export function createNode(type: NodeType, position: XYPosition): AppNode {
-  const id =
-    crypto.randomUUID?.() ??
-    `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = newId();
   switch (type) {
     case "input":
       return { id, type, position, data: NODE_DEFAULTS.input() };

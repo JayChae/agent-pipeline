@@ -21,7 +21,7 @@
 | **2** | 기초 계층(lib) + 라우터 + 파이프라인 목록 | `/`에서 파이프라인 카드 목록이 뜸(빈 상태 포함) | ✅ |
 | **3** | 에디터 셸 + 캔버스 + 커스텀 노드 3종 | 빈 캔버스에 Input/Output 노드가 보이고 드래그 이동됨 | ✅ |
 | **4** | 팔레트 DnD + 연결 | Agent를 드롭하고 Input→Agent→Output 연결됨 | ✅ |
-| **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ⬜ |
+| **5** | 속성 패널 (Input/Agent/Output 폼) | 노드 클릭→우 패널에서 label/model/prompt 편집됨 | ✅ |
 | **6** | 저장 / 불러오기 | 저장 후 새로고침해도 그래프가 복원됨 | ⬜ |
 | **7** | 실행 + 폴링 + RunView | 입력 넣고 실행→노드가 `running→done`으로 빛나고 결과 표시 | ⬜ |
 | **8** | 검증 가드 + 토스트 | 잘못된 그래프/입력에 친절한 안내가 뜸 | ⬜ |
@@ -49,9 +49,9 @@
 - [x] `import '@xyflow/react/dist/style.css'` (없으면 노드 안 보임) — 1단계
 - [x] `nodeTypes`는 **모듈 스코프 상수**(`nodeTypes.ts`). 컴포넌트 안에서 만들면 무한 리렌더 — 3단계
 - [x] 훅(`useReactFlow`/`updateNodeData`/`screenToFlowPosition`)은 전부 `<ReactFlowProvider>` 안에서 — 3단계
-- [ ] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
+- [x] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)` — 5단계
 - [x] 드롭 위치는 `screenToFlowPosition(clientX, clientY)` — 4단계
-- [ ] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피) — 3·5단계
+- [x] 노드 안 `<input>/<textarea>`엔 `className="nodrag"` (MVP는 입력칸을 우 패널로 몰아 회피 — 노드 본체엔 입력칸 0개) — 3·5단계
 - [ ] 폴링 반영은 `onDelta`가 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌ — 7단계
 - [ ] 저장(`toObject()`) 전에 런타임 필드(`status`/`output`) 제거 — 6단계
 - [ ] **데스크톱 전제** — 팔레트 DnD는 HTML Drag&Drop이라 태블릿/터치 미지원
@@ -138,11 +138,15 @@
 
 - **할 일**: 선택된 노드를 우측 패널에서 편집한다. 편집은 **`updateNodeData(id, partial)`로만**(§0).
 - **방법**:
-  - [ ] **`editor/panels/PropertyPanel.tsx`** — 선택 노드의 `type`에 따라 아래 셋 중 하나를 렌더. 선택 노드 없으면 안내 문구. ⚠ "선택된 노드 객체"는 `nodes.find(n => n.id === selectedNodeId)`로 **계산**(별도 state ❌ — 원칙 ②).
-  - [ ] **`InputPanel.tsx`** — `inputSchema` 빌더(행마다 label·type Select·required Switch·삭제 + "+ 칸 추가"). `id`는 자동 생성하고 **한 번 만들면 유지**(label만 바꿔도 id 불변 — 백엔드가 id를 키로 씀). `sampleInputs`는 타입별 컨트롤 ([§8-1](./Frontend-Design.md)).
-  - [ ] **`AgentPanel.tsx`** — `label`(Input·고유)·`model`(Select=MODEL_OPTIONS·필수)·`systemPrompt`(Textarea)·`userPrompt`(Textarea)·`outputSchema`(**JSON Textarea + 실시간 검증 + 프리셋 버튼**, D4)·`retries`(number)·`fieldId`(Select=Input 필드+"전체"). label 중복/빈값·model 미선택이면 **빨간 안내**([§8-2](./Frontend-Design.md)·[§11](./Frontend-Design.md)).
-  - [ ] **`OutputPanel.tsx`** — 설정 거의 없음. **설명만**("직접 연결된 Agent 결과를 모읍니다") ([§8-3](./Frontend-Design.md)).
-- **검증**: 노드를 클릭하면 우 패널이 열리고, label/model/prompt를 바꾸면 캔버스 노드 요약에 반영된다(`updateNodeData` 경로 확인).
+  - [x] **`editor/panels/PropertyPanel.tsx`** — 선택 노드의 `type`에 따라 아래 셋 중 하나를 렌더. 선택 노드 없으면 안내 문구. ⚠ "선택된 노드 객체"는 `nodes.find(n => n.id === selectedNodeId)`로 **계산**(별도 state ❌ — 원칙 ②).
+  - [x] **`InputPanel.tsx`** — `inputSchema` 빌더(행마다 label·type Select·required Switch·삭제 + "+ 칸 추가"). `id`는 자동 생성하고 **한 번 만들면 유지**(label만 바꿔도 id 불변 — 백엔드가 id를 키로 씀). ⚠ `sampleInputs`는 **7단계로 미룸**(실행 폼과 함께 — 사용자 확정).
+  - [x] **`AgentPanel.tsx`** — `label`(Input·고유)·`model`(Select=MODEL_OPTIONS·필수)·`systemPrompt`(Textarea)·`userPrompt`(Textarea)·`outputSchema`(**JSON Textarea + 실시간 검증 + 프리셋 버튼**, D4)·`retries`(number)·`fieldId`(Select=Input 필드+"전체"). label 중복/빈값·model 미선택이면 **빨간 안내**([§8-2](./Frontend-Design.md)·[§11](./Frontend-Design.md)).
+  - [x] **`OutputPanel.tsx`** — 설정 거의 없음. **설명만**("직접 연결된 Agent 결과를 모읍니다") ([§8-3](./Frontend-Design.md)).
+- **검증**: 노드를 클릭하면 우 패널이 열리고, label/model/prompt를 바꾸면 캔버스 노드 요약에 반영된다(`updateNodeData` 경로 확인). ✅ `tsc -b`+`vite build`+`eslint` 통과 + 헤드리스 렌더 확인(패널 마운트·노드 표시, 에러 오버레이 없음).
+
+> ✅ **구현 메모(5단계 — 설계와 달라진 점 / 리뷰·`/simplify` 반영 후 최종)**: ⓐ **`sampleInputs` 편집은 7단계로 미룸**(사용자 확정) — 샘플값은 7단계 실행 입력 폼에서만 실제로 쓰이고 5단계 검증에도 없어, 타입별 컨트롤을 7단계에서 실행 폼과 함께 1번만 만들기로(중복 제거). ⓑ ⚠ **패널은 `useReactFlow().updateNodeData`를 직접 호출**한다 — 우 `<aside>`가 `<ReactFlowProvider>` **안**(EditorPage)이라 가능. @xyflow/react **v12.11** 소스로 확인: controlled 모드(`useNodesState`)에서도 `updateNodeData → setNodes → 배치`가 **`onNodesChange`를 호출**해 EditorPage 상태로 전파되고, 배치는 **layout effect**(페인트 전 동기)로 flush돼 controlled 입력칸 커서 튐 없음. → `setNodes` prop을 패널까지 내릴 필요 없음. ⓒ **`PropertyPanel`의 `key={node.id}`** 로 노드 전환 시 패널 remount → AgentPanel의 로컬 `outputSchema 원문` state가 새 노드로 리셋(`useEffect` 0 유지 — 원칙 ③). 로컬 state는 이 원문 1개뿐(파싱된 객체는 `data`에 저장하므로 "입력 중 원문"을 들 곳이 따로 필요). ⓓ **`outputSchema` 검증**: 빈칸→`null`(순수 텍스트), 유효 객체+최상위 `type:"object"`(백엔드 규칙)일 때만 `data` 갱신, 깨진 JSON은 마지막 정상값 유지 + 빨간 사유. 프리셋 3종은 `constants.ts`의 **`OUTPUT_SCHEMA_PRESETS`**. ⓔ 3패널 공유 레이아웃 조각 **`panels/parts.tsx`**(`PanelBody`·`Field`) 추가(직접 만드는 건 패널 레이아웃뿐 — 원칙 ①). ⓕ `InputField` 고유 id 생성기 **`newId()`**를 `lib/utils.ts`에 추가 — `createNode`도 같은 헬퍼를 쓰도록 통일(중복 제거, 리뷰 반영). ⓖ `fieldId` "전체"는 sentinel `__all__`(Select는 빈 문자열 value 불가) → 저장은 `undefined`. ⓗ **타입 narrowing은 버전 안전하게**: React Flow의 `type`이 선택적(`type?`)이라 `switch(node.type)`·인라인 `n.type==='agent' && n.data...` narrowing이 일부 TS(에디터 내장 버전 등)에서 union을 못 좁힌다 → `nodeTypes.ts`에 `is` 가드(`isInputNode`/`isAgentNode`)를 두고 PropertyPanel·AgentPanel이 사용(`is`는 추론이 아니라 단언이라 모든 버전에서 동작). `outputSchema` 검증 결과도 태그 유니온 대신 **평평한 `{ value, error }`** 로 둬 호출부 narrowing을 아예 없앴다. (프로젝트 `tsc -b`는 처음부터 통과 — 이건 에디터 빨간줄까지 없애는 호환성 보강.)
+>
+> ✅ **리뷰·`/simplify` 반영(코드리뷰 8건 + 정리)**: ⑴ **`fieldId` 고아 정리** — 입력 칸 삭제(`InputPanel.removeField`)나 Input 노드 삭제(`EditorPage.onNodesDelete`) 시 그 칸을 가리키던 에이전트 `fieldId`를 `undefined`(전체)로 되돌린다(안 하면 백엔드가 빈 입력으로 실행 — `agent_factory` 매칭 0개 필터, graph.py는 `fieldId` 검증 안 함). ⑵ 프리셋은 `commitSchema`가 `stringify→parse`로 **새 객체**를 저장 → 모듈 상수(`OUTPUT_SCHEMA_PRESETS`)를 여러 노드가 같은 참조로 공유하던 오염 방지 + `onChange`·프리셋 쓰기 경로 단일화. ⑶ `retries`는 로컬 원문 state로 '잠시 비움' 허용(0으로 안 튐) + 정수만 저장(`Math.trunc`). ⑷ `label` 중복검사는 백엔드처럼 **raw 비교** + 입력칸 `onBlur`에서 trim(저장 키에 공백 방지). ⑸ `PropertyPanel`에 `isOutputNode` 가드 + 미지정 타입은 "알 수 없는 노드" 안내(향후 노드 타입 대비 — §15). ⑹ 무효 표시를 `aria-invalid`로 연결해 빨간 **테두리**까지(label/model/스키마), 같은 판정은 파생 불리언(`labelError`/`modelMissing`/`schemaInvalid`)으로 1회 계산해 글자·테두리가 어긋나지 않게. ⓘ Reuse·Efficiency·Altitude 각도는 "이미 적정"으로 변경 없음(고아 정리 2곳 분리·`is` 가드·`parts.tsx`·프리셋 위치 모두 올바른 깊이로 확인).
 
 ---
 

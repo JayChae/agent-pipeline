@@ -6,7 +6,7 @@
 
 | 항목      | 내용                                                                 |
 | --------- | -------------------------------------------------------------------- |
-| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1·2·3단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종)는 구현·검증 완료**(§2·§4~§7·§10-1). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
+| 문서 상태 | **프론트 설계 — 구현 중.** Architecture.md Phase 7에 해당. **1~5단계(셋업·기초계층·라우터·목록·에디터 셸/캔버스/노드 3종·팔레트 DnD/연결·속성 패널)는 구현·검증 완료**(§2·§4~§8·§10-1). 다음은 6단계(저장/불러오기). 프론트가 의존하는 **선행 백엔드 1개**(`GET /api/runs`, §5-5)도 **이미 구현·테스트 완료**(전체 54개 통과) |
 | 작성일    | 2026-06-06                                                           |
 | 전제      | 백엔드 ✅ 완료 · 디자인 시스템([DESIGN.md](./DESIGN.md)) ✅ 존재 · 프론트는 빈 Vite 스캐폴드 |
 | 핵심 원칙 | **shadcn 최대 활용 · 상태/`useEffect` 최소 · 백엔드 계약을 그대로 따른다** |
@@ -481,6 +481,8 @@ const router = createBrowserRouter([{
 
 **샘플 입력**(`sampleInputs: {fieldId: value}`, 선택): 각 필드 타입에 맞는 컨트롤(text→Input, paragraph→Textarea, number→number Input, boolean→Switch, json→Textarea). 플레이그라운드 기본값으로 쓰임(실행 시 실제 입력이 덮어씀). **저장 값도 타입을 맞춰 둔다**(number는 숫자, json은 parse된 객체) — 실행 입력과 같은 `coerceInputs` 규칙(§9-①). 그래야 샘플만으로 실행해도 422가 안 난다.
 
+> ⚠ **구현 순서**: 샘플 입력 *편집 UI*는 **7단계**에서 실행 입력 폼과 함께 만든다(타입별 컨트롤·`coerceInputs`를 한 번만 — 중복 제거). 5단계 InputPanel은 **양식 빌더(`inputSchema`)까지**, `sampleInputs`는 기본값 `{}`로만 둔다.
+
 > **질문지 = 한 인스턴스**(Architecture §4). 이 빌더로 `[{id:"q1", label:"사고 일시는?", type:"paragraph", required:true}]`를 만들면 그게 "질문지"다. 프론트도 "질문지"라는 특수 개념을 만들지 않는다.
 
 ### 8-2. AgentPanel — 시스템의 핵심
@@ -493,7 +495,7 @@ const router = createBrowserRouter([{
 | `userPrompt` | Textarea | 선택 | 비우면 백엔드 기본 트리거 문구 사용 |
 | `outputSchema` | **JSON Textarea**(검증) | 선택 | 비우면 순수 텍스트 출력. 채우면 구조화 출력(§아래) |
 | `retries` | number Input | 선택 | 기본 1. 출력 검증 실패 시 재시도 횟수 |
-| `fieldId` | **Select**(Input 필드 목록 + "전체") | 선택 | 이 노드가 **특정 입력 칸 하나에만** 집중(갈래 파이프의 핵심) |
+| `fieldId` | **Select**(Input 필드 목록 + "전체") | 선택 | 이 노드가 **특정 입력 칸 하나에만** 집중(갈래 파이프의 핵심). ⚠ 가리키던 입력 칸/Input 노드가 삭제되면 이 `fieldId`를 "전체"(`undefined`)로 **자동 정리** — 안 하면 백엔드가 그 필드를 못 찾아 에이전트를 **빈 입력**으로 돌린다(`agent_factory`가 매칭 0개로 필터). graph.py는 `fieldId` 존재를 검증하지 않으므로 프론트가 정리해야 한다 |
 
 #### 결정 D4 — `outputSchema` 입력 방식
 
@@ -662,6 +664,7 @@ export function useRunPolling(
 - [ ] `node.data` 직접 변경 ❌ → 항상 `updateNodeData(id, partial)`.
 - [ ] 드롭 위치는 `screenToFlowPosition(clientX, clientY)`.
 - [ ] 노드 안 `<input>/<textarea>`엔 `className="nodrag"`(MVP는 입력칸을 우 패널로 몰아 회피).
+- [ ] **노드 타입 narrowing은 `is` 가드로**(5단계 학습): `Node`의 `type`이 선택적(`type?`)이라 `switch(node.type)`·인라인 `n.type==='agent' && n.data...`가 일부 TS(에디터 내장 버전 등)에서 union을 못 좁힌다 → `nodeTypes.ts`의 `isInputNode`/`isAgentNode`/`isOutputNode`(`n is X`) 가드 사용(단언이라 모든 버전·도구에서 동작). 검증 결과 객체도 태그 유니온 대신 평평한 `{value, error}`로 두면 호출부 narrowing이 아예 불필요.
 - [ ] 폴링 반영은 `onDelta` 콜백이 받은 **변한 노드만** `updateNodeData` — 전체 `setNodes` ❌(`run.nodes` 누적은 훅 내부, §9).
 - [ ] 저장(`toObject()`) 전에 런타임 필드(`status`/`output`) 제거(§5-2).
 - [ ] **데스크톱 전제** — 팔레트 DnD는 HTML Drag&Drop이라 태블릿/터치 미지원.

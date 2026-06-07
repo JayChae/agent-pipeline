@@ -11,7 +11,8 @@ import { Button } from "@/components/ui/button";
 import { createNode } from "@/lib/constants";
 import Canvas from "@/editor/Canvas";
 import Palette from "@/editor/Palette";
-import type { AppNode } from "@/editor/nodeTypes";
+import PropertyPanel from "@/editor/panels/PropertyPanel";
+import { isInputNode, isAgentNode, type AppNode } from "@/editor/nodeTypes";
 
 // /editor/new가 미리 깔아두는 기본 노드 — Input 1개(왼쪽) + Output 1개(오른쪽).
 // ⚠ 함수로 둔다(모듈 상수 ❌): 모듈 1회 평가면 seed id가 세션 내내 고정돼, createNode의 '매번 고유 id'
@@ -39,6 +40,16 @@ export default function EditorPage() {
   // 노드 삭제(Backspace/Delete) 시 죽은 선택 id 정리(없으면 5단계 패널이 사라진 노드를 읽어 오류).
   const onNodesDelete: OnNodesDelete<AppNode> = (deleted) => {
     if (deleted.some((n) => n.id === selectedNodeId)) setSelectedNodeId(null);
+    // Input 노드를 통째로 지우면 입력 칸이 모두 사라져 에이전트들의 fieldId가 전부 고아가 된다 → '전체'(undefined)로 되돌린다.
+    if (deleted.some(isInputNode)) {
+      setNodes((nds) =>
+        nds.map((n) =>
+          isAgentNode(n) && n.data.fieldId !== undefined
+            ? { ...n, data: { ...n.data, fieldId: undefined } }
+            : n,
+        ),
+      );
+    }
   };
 
   // Provider는 useReactFlow(screenToFlowPosition 등)를 쓰는 Canvas를 감싸기만 하면 된다(§13).
@@ -76,9 +87,9 @@ export default function EditorPage() {
             />
           </main>
 
-          <aside className="w-80 shrink-0 border-l border-hairline bg-canvas p-4 text-sm text-steel">
-            속성 패널 — 5단계
-            {selectedNodeId && <span className="block text-xs">선택됨: {selectedNodeId.slice(0, 8)}</span>}
+          {/* 우: 속성 패널 — 선택 노드를 편집(§8). 긴 폼은 여기(aside)가 스크롤한다. */}
+          <aside className="w-80 shrink-0 overflow-y-auto border-l border-hairline bg-canvas">
+            <PropertyPanel nodes={nodes} selectedNodeId={selectedNodeId} />
           </aside>
         </div>
       </div>
