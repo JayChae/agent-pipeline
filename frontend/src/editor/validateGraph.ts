@@ -33,5 +33,10 @@ export function validateGraph(nodes: AppNode[]): string[] {
   if (agents.some((a) => !a.data.model))
     problems.push("모델이 선택되지 않은 에이전트가 있어요. 모델을 골라주세요.");
 
+  // ④ tools id는 여기서 검사하지 않는다(의도적) — 토글 UI(AgentPanel)는 TOOL_OPTIONS의 유효한
+  //   id만 만들 수 있어 UI 조작으로는 잘못된 도구 id가 안 생긴다. 옛·가져온 그래프의 어긋난 id만
+  //   위반인데, 그건 백엔드 validate_graph가 실행 시 막는다 → 여기에 dead check를 두지 않는다
+  //   (②의 '의도적 판정'과 같은 맥락 — 백엔드 규칙이 늘었다고 무조건 미러링하진 않는다).
+
   return problems;
 }

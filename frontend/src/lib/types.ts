@@ -26,6 +26,7 @@ export type AgentNodeData = {
   model: string;
   systemPrompt?: string;
   userPrompt?: string;
+  tools?: string[];        // 이 에이전트가 쓸 도구 id 목록(백엔드 TOOL_REGISTRY key)
   status?: NodeStatus;
   output?: unknown;
 };

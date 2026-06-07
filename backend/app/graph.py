@@ -10,6 +10,7 @@
 """
 
 from app.agent_factory import NodeDeps
+from app.tools import TOOL_REGISTRY
 
 # 노드 타입 문자열을 한곳에서 정의(오타로 조용히 안 맞는 일 방지).
 INPUT, AGENT, OUTPUT = "input", "agent", "output"
@@ -52,6 +53,7 @@ def validate_graph(graph: dict) -> None:
     - Input 정확히 1개, Output 정확히 1개
     - Agent 노드 label 고유성(겹치면 fan-in 상류 출력이 조용히 덮어써짐 → §4·§7)
     - Agent 노드 model 필수(없으면 실행 시 KeyError → 미리 명확히 거부)
+    - Agent 노드 tools id가 백엔드 레지스트리(TOOL_REGISTRY)에 있는지(어긋나면 조용히 빠짐 → 미리 거부)
     """
     nodes = graph["nodes"]
     edges = graph["edges"]
@@ -74,12 +76,22 @@ def validate_graph(graph: dict) -> None:
         if label in seen:
             raise ValueError(f"Agent 노드 label이 중복됩니다: {label!r} (label은 고유해야 함)")
         seen.add(label)
-    # ② model 필수: 없으면 실행 시 build_agent가 data["model"] KeyError로 죽어 불친절한
-    #    메시지로 run이 error 마감된다 → 곧 비개발자가 노드를 조립하므로 미리 거부(§4·§7).
+    # ② model 필수 + ③ tools id 유효성 — 둘 다 노드별 검사라 한 루프에서 본다.
     for n in agents:
         data = n.get("data") or {}
+        # ② model 필수: 없으면 실행 시 build_agent가 data["model"] KeyError로 죽어 불친절한
+        #    메시지로 run이 error 마감된다 → 곧 비개발자가 노드를 조립하므로 미리 거부(§4·§7).
         if not data.get("model"):
             raise ValueError(f"Agent 노드에 model이 없습니다 (label={data.get('label')!r})")
+        # ③ tools id가 백엔드 TOOL_REGISTRY에 있는지: 프런트 TOOL_OPTIONS와 어긋나면(이름 변경·오타)
+        #    build_agent가 그 도구를 조용히 빼버려 결과가 말없이 달라진다 → model 검사와 같은 취지로 미리 거부.
+        tools = data.get("tools")
+        if isinstance(tools, list):
+            for tool_id in tools:
+                if tool_id not in TOOL_REGISTRY:
+                    raise ValueError(
+                        f"Agent 노드에 알 수 없는 도구가 있습니다: {tool_id!r} (label={data.get('label')!r})"
+                    )
 
     # 모든 엣지의 양끝이 실제 노드를 가리키는지 — 끊긴 엣지(노드 삭제 후 남은 선)는
     # topo_sort/gather_upstream에서 알 수 없는 KeyError로 죽으므로 여기서 먼저 막는다.

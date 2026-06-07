@@ -3,9 +3,10 @@
 import { useReactFlow } from "@xyflow/react";
 
 import type { AgentNodeData } from "@/lib/types";
-import { MODEL_OPTIONS } from "@/lib/constants";
+import { MODEL_OPTIONS, TOOL_OPTIONS } from "@/lib/constants";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectTrigger,
@@ -84,6 +85,27 @@ export default function AgentPanel({ node, nodes }: { node: AgentFlowNode; nodes
           value={data.userPrompt ?? ""}
           onChange={(e) => update({ userPrompt: e.target.value })}
         />
+      </Field>
+
+      <Field label="도구 (tools)" hint="에이전트가 사용할 도구를 켜세요.">
+        <div className="flex flex-col gap-2">
+          {TOOL_OPTIONS.map((tool) => {
+            const enabled = (data.tools ?? []).includes(tool.id);
+            const toggle = (on: boolean) => {
+              const cur = data.tools ?? [];
+              update({ tools: on ? [...cur, tool.id] : cur.filter((t) => t !== tool.id) });
+            };
+            return (
+              <label key={tool.id} className="flex items-center justify-between gap-3">
+                <span className="flex flex-col">
+                  <span className="text-sm text-ink">{tool.label}</span>
+                  <span className="text-xs text-steel">{tool.description}</span>
+                </span>
+                <Switch checked={enabled} onCheckedChange={toggle} />
+              </label>
+            );
+          })}
+        </div>
       </Field>
     </PanelBody>
   );

@@ -70,6 +70,37 @@ def test_validate_rejects_agent_without_model():
             validate_graph(_graph(nodes, []))
 
 
+def test_validate_rejects_unknown_tool_id():
+    """Agent 노드 tools에 백엔드 레지스트리에 없는 도구 id가 있으면 ValueError로 거부된다.
+
+    프런트 TOOL_OPTIONS와 백엔드 TOOL_REGISTRY가 어긋나면 build_agent가 그 도구를
+    조용히 빼버려 결과가 말없이 달라진다 → 실행 전에 미리 막는다(코드리뷰 #4).
+    """
+    nodes = [
+        {"id": "in", "type": "input", "data": {"label": "질문지"}},
+        {"id": "a", "type": "agent", "data": {
+            "label": "에이전트", "model": "anthropic:claude-haiku-4-5",
+            "tools": ["download_file", "없는도구"],
+        }},
+        {"id": "out", "type": "output", "data": {"label": "결과"}},
+    ]
+    with pytest.raises(ValueError, match="알 수 없는 도구"):
+        validate_graph(_graph(nodes, []))
+
+
+def test_validate_passes_known_tool_ids():
+    """레지스트리에 있는 도구 id만 있으면 통과한다(빈 tools·tools 없음도 통과)."""
+    nodes = [
+        {"id": "in", "type": "input", "data": {"label": "질문지"}},
+        {"id": "a", "type": "agent", "data": {
+            "label": "에이전트", "model": "anthropic:claude-haiku-4-5",
+            "tools": ["download_file", "register_followup"],
+        }},
+        {"id": "out", "type": "output", "data": {"label": "결과"}},
+    ]
+    validate_graph(_graph(nodes, []))  # 예외 없이 통과하면 OK
+
+
 # --- topo_sort --------------------------------------------------------------
 
 def test_topo_sort_orders_by_edges():

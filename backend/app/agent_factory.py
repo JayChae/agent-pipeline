@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from pydantic_ai import Agent, RunContext
 
+from app.tools import TOOL_REGISTRY
+
 
 @dataclass
 class NodeDeps:
@@ -35,11 +37,20 @@ def build_agent(data: dict) -> Agent:
     if model.startswith("openai:"):
         raise ValueError("'openai:' 대신 'openai-chat:' 또는 'openai-responses:'를 쓰세요")
 
+    # data.tools(도구 id 목록)를 레지스트리의 함수로 바꾼다. 방어적으로:
+    #  - 리스트가 아니면(None·문자열 등 손상된/옛 그래프) 도구 없음으로 본다(크래시 방지).
+    #  - 중복 id는 한 번만 남긴다(같은 도구 2번 등록은 pydantic-ai가 에러로 거부).
+    #  - 모르는 id는 건너뛴다(그래프 단계 검증은 validate_graph가 미리 막는다).
+    raw_tools = data.get("tools")
+    tool_ids = list(dict.fromkeys(raw_tools)) if isinstance(raw_tools, list) else []
+    selected_tools = [TOOL_REGISTRY[t] for t in tool_ids if t in TOOL_REGISTRY]
+
     agent = Agent(
         model,
         deps_type=NodeDeps,
         output_type=str,                              # 모든 노드 출력 = 순수 텍스트
         system_prompt=data.get("systemPrompt", ""),   # 역할(task) = 정적 프롬프트
+        tools=selected_tools,                         # 선택된 도구를 붙인다(공식 문서: tools=[함수들])
         # 모델(프로바이더) 확인을 '실행 시점'으로 미룬다 → 빌드 단계에서 API 키를
         # 요구하지 않아 키 없이 단위 검증(TestModel/override) 가능(§12). 잘못된 모델
         # 문자열은 실제 run 때 명확한 에러로 드러난다.

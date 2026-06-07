@@ -29,6 +29,14 @@ export const MODEL_OPTIONS: { value: string; label: string }[] = [
   { value: "openai-chat:gpt-4o", label: "OpenAI GPT-4o" },
 ];
 
+// 에이전트가 켤 수 있는 도구 선택지 (AgentPanel 토글용).
+// ⚠ 여기 id는 백엔드 tools.py TOOL_REGISTRY의 key와 정확히 일치해야 한다
+//   (MODEL_OPTIONS처럼 프런트가 든 양면 계약 — 한쪽만 바꾸면 도구가 조용히 안 붙는다).
+export const TOOL_OPTIONS: { id: string; label: string; description: string }[] = [
+  { id: "download_file", label: "파일 다운로드", description: "파일을 내려받습니다 (데모)." },
+  { id: "register_followup", label: "재질문 등록", description: "추가로 물어볼 질문을 등록합니다 (데모)." },
+];
+
 // 캔버스 드래그&드롭이 노드 타입을 실어 나르는 dataTransfer MIME 키 — Palette(setData)·Canvas(getData)가 공유.
 // ⚠ 한 곳에만 두는 이유: 양쪽이 그냥 문자열이라 한쪽 오타는 타입 오류 없이 모든 드롭을 조용히 깨뜨린다.
 export const RF_DRAG_MIME = "application/reactflow";
@@ -59,6 +67,7 @@ export const NODE_DEFAULTS = {
     model: "anthropic:claude-sonnet-4-6",
     systemPrompt: "",
     userPrompt: "",
+    tools: [],
   }),
   output: (): OutputNodeData => ({}),
 };
