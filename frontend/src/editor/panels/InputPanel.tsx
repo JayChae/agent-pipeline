@@ -1,4 +1,4 @@
-// 입력(Input) 노드 패널 — 설정할 게 없다. 입력은 실행할 때 텍스트 한 덩어리로 넣는다(단순화 v3).
+// 입력(Input) 노드 패널 — 설정할 게 없다. 입력은 실행할 때 텍스트 한 덩어리로 넣는다.
 import { NODE_META } from "@/lib/constants";
 import { InfoPanel } from "./parts";
 

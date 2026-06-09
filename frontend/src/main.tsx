@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router-dom'
 import './index.css'
-import '@xyflow/react/dist/style.css' // 노드 캔버스 CSS — 없으면 노드가 안 보인다(§13)
+import '@xyflow/react/dist/style.css' // 노드 캔버스 CSS — 없으면 노드가 안 보인다
 import { router } from '@/router'
 import { Toaster } from '@/components/ui/sonner'
 

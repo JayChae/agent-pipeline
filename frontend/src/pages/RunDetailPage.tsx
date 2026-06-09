@@ -1,6 +1,6 @@
 // 실행 상세(/runs/:runId) — 한 실행의 결과를 전체화면으로 본다.
-// 초기 데이터는 runLoader가 들고 온다(없는 id면 404 → ErrorPage). 결과 렌더는 7단계의 RunView를 그대로 재사용(중복 0).
-// ⚠ useRunPolling은 프로젝트의 '유일한' useEffect다(원칙 ③) — 여기서 새 effect를 만들지 않는다.
+// 초기 데이터는 runLoader가 들고 온다(없는 id면 404 → ErrorPage). 결과 렌더는 RunView를 그대로 재사용(중복 0).
+// ⚠ useRunPolling은 프로젝트의 '유일한' useEffect다 — 여기서 새 effect를 만들지 않는다.
 import { useLoaderData, Link } from "react-router-dom";
 
 import type { RunStatusResponse } from "@/lib/types";

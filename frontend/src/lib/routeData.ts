@@ -42,7 +42,7 @@ export async function deletePipelineAction({ request }: ActionFunctionArgs) {
     await api.deletePipeline(id);
     toast.success("삭제되었습니다.");
   } catch (err) {
-    toast.error(toMessage(err)); // 422/네트워크 메시지를 그대로 보여준다(§5-1)
+    toast.error(toMessage(err)); // 422/네트워크 메시지를 그대로 보여준다
   }
   return null;
 }

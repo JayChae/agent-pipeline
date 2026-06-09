@@ -1,4 +1,4 @@
-// 로그 목록(/runs) — 지난 실행을 표로 모아 본다. 데이터는 runsLoader가 들고 온다(useEffect 0 — 원칙 ③).
+// 로그 목록(/runs) — 지난 실행을 표로 모아 본다. 데이터는 runsLoader가 들고 온다(useEffect 0).
 // ?pipeline_id=가 있으면 해당 파이프라인 실행만(딥링크 전용). 행 클릭 → /runs/:id 상세.
 import {
   useLoaderData,

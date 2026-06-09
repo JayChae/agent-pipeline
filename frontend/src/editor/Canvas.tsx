@@ -38,7 +38,7 @@ type CanvasProps = {
   onNodesDelete: OnNodesDelete<AppNode>;
   markDirty: () => void; // 드롭/연결처럼 직접 set하는 변경을 EditorPage에 통지(이탈 경고용)
   fitView: boolean; // 새 파이프라인=화면 맞춤 / 복원=false(아래 viewport 사용)
-  defaultViewport?: Viewport; // 저장된 화면 위치/확대를 그대로 복원(§7-5)
+  defaultViewport?: Viewport; // 저장된 화면 위치/확대를 그대로 복원
 };
 
 export default function Canvas({
@@ -55,7 +55,7 @@ export default function Canvas({
   fitView,
   defaultViewport,
 }: CanvasProps) {
-  // 드롭 좌표 변환 + '지금' 그래프 읽기. Provider 안이라야 동작한다(§13 — EditorPage가 감쌈).
+  // 드롭 좌표 변환 + '지금' 그래프 읽기. Provider 안이라야 동작한다(EditorPage가 감쌈).
   const { screenToFlowPosition, getNodes, getEdges } = useReactFlow<AppNode>();
 
   // 연결 생성 — 엣지 추가. 직접 setEdges라 onEdgesChange를 안 거침 → 여기서 변경 통지.
@@ -67,7 +67,7 @@ export default function Canvas({
     [setEdges, markDirty],
   );
 
-  // 연결 가드(구조만 — §11): 자기 자신·사이클(역방향) 차단. React Flow 공식 prevent-cycles 패턴.
+  // 연결 가드(구조만): 자기 자신·사이클(역방향) 차단. React Flow 공식 prevent-cycles 패턴.
   // getNodes()/getEdges()로 최신 그래프를 읽어 stale closure를 피한다(콜백도 안정적으로 유지).
   const isValidConnection = useCallback(
     (connection: Connection | Edge) => {
@@ -91,7 +91,7 @@ export default function Canvas({
     [getNodes, getEdges],
   );
 
-  // 드롭 — 팔레트가 실어 보낸 타입을 꺼내, 떨군 위치에 새 노드를 만든다(§13: 좌표는 screenToFlowPosition).
+  // 드롭 — 팔레트가 실어 보낸 타입을 꺼내, 떨군 위치에 새 노드를 만든다(좌표는 screenToFlowPosition).
   const onDrop = useCallback(
     (event: DragEvent<HTMLDivElement>) => {
       event.preventDefault();
@@ -120,7 +120,7 @@ export default function Canvas({
       onEdgesChange={onEdgesChange}
       onConnect={onConnect} // 핸들끼리 이으면 엣지 추가
       isValidConnection={isValidConnection} // 자기 자신·사이클 차단
-      onNodeClick={onNodeClick} // 우 패널용 선택(5단계)
+      onNodeClick={onNodeClick} // 우 패널용 선택
       onPaneClick={onPaneClick} // 빈 캔버스 클릭 → 선택 해제
       onNodesDelete={onNodesDelete} // 노드 삭제 시 죽은 선택 id 정리
       onDrop={onDrop} // 팔레트에서 떨군 노드 생성

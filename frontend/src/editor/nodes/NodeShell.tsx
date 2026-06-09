@@ -1,5 +1,5 @@
 // 캔버스에 그려지는 3종 노드(Input/Agent/Output)가 공통으로 쓰는 "껍데기".
-// 아이콘 + 제목 + 상태 뱃지 + 연결 핸들(Handle)을 한곳에 모아, 각 노드는 이걸 얇게 감싸기만 한다(원칙 ①).
+// 아이콘 + 제목 + 상태 뱃지 + 연결 핸들(Handle)을 한곳에 모아, 각 노드는 이걸 얇게 감싸기만 한다.
 import type { ReactNode } from "react";
 import { Handle, Position } from "@xyflow/react";
 
@@ -59,7 +59,7 @@ export default function NodeShell({
       // overflow-visible: 핸들이 카드 가장자리 밖으로 살짝 나오므로 잘리지 않게 한다(Card 기본은 overflow-hidden).
       className={cn("w-56 overflow-visible", selected && "ring-2 ring-brand-green/60")}
     >
-      {/* 입력 핸들(왼쪽) — 단일 핸들이라 id 불필요(여러 핸들은 향후 Router 과제 — §13) */}
+      {/* 입력 핸들(왼쪽) — 단일 핸들이라 id 불필요(여러 핸들은 향후 Router 과제) */}
       {hasTarget && <Handle type="target" position={Position.Left} style={HANDLE_STYLE} />}
 
       <CardHeader>

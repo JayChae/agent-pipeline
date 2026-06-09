@@ -1,6 +1,6 @@
 // 공용 에러 화면. 어떤 화면의 loader가 실패(404·네트워크)하면 react-router가
-// 가장 가까운 errorElement인 이 컴포넌트를 대신 렌더한다(§3). try/catch·에러 state가 없어
-// 원칙 ②③(상태·useEffect 최소)을 지킨다.
+// 가장 가까운 errorElement인 이 컴포넌트를 대신 렌더한다. try/catch·에러 state가 없어
+// 상태·useEffect를 최소로 유지한다.
 import axios from "axios";
 import { useRouteError, isRouteErrorResponse, Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";

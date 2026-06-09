@@ -10,7 +10,7 @@ import type {
 } from "@/lib/types";
 
 // baseURL: 개발 기본은 백엔드(localhost:8000). 배포 시 .env의 VITE_API_BASE_URL로 덮어쓴다.
-// (백엔드 CORS가 localhost:5173을 허용 중이라 별도 설정 없이 바로 통신된다 — 설계서 §5-1)
+// (백엔드 CORS가 localhost:5173을 허용 중이라 별도 설정 없이 바로 통신된다)
 // ⚠ `||`를 쓴다(`??` 아님): VITE_API_BASE_URL=""(빈 문자열)도 기본값으로 떨어지도록.
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:8000",
@@ -55,7 +55,7 @@ export const startRun = (body: {
   inputs: Record<string, unknown>;
 }) => post<{ run_id: number }>("/api/runs/start", body);
 
-// since=-1 이면 전체 노드 상태, 이후엔 직전 cursor를 넘겨 '바뀐 노드만' 받는다(§5-3).
+// since=-1 이면 전체 노드 상태, 이후엔 직전 cursor를 넘겨 '바뀐 노드만' 받는다.
 export const getRun = (id: number, since = -1) =>
   get<RunStatusResponse>(`/api/runs/${id}`, { params: { since } });
 

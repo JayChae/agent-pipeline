@@ -1,4 +1,4 @@
-// 실행 결과 렌더 — 플레이그라운드(Playground)와 실행 상세 페이지(/runs/:runId)가 '똑같이' 재사용한다(중복 0, §9).
+// 실행 결과 렌더 — 플레이그라운드(Playground)와 실행 상세 페이지(/runs/:runId)가 '똑같이' 재사용한다(중복 0).
 // 입력은 폴링이 누적한 RunStatusResponse 하나(+ 노드 id를 사람이 읽을 라벨로 바꿀 선택적 매핑).
 import type { RunFailureResult, RunStatusResponse, ToolCall } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ function toolLabel(id: string): string {
   return TOOL_OPTIONS.find((t) => t.id === id)?.label ?? id;
 }
 
-// 값이 dict면 보기 좋게 들여쓴 JSON으로, 문자열이면 그대로(§9-4: 결과 값은 dict 또는 문자열).
+// 값이 dict면 보기 좋게 들여쓴 JSON으로, 문자열이면 그대로(결과 값은 dict 또는 문자열).
 function ValueBlock({ value }: { value: unknown }) {
   if (typeof value === "string") {
     return <p className="whitespace-pre-wrap text-sm text-ink">{value}</p>;
@@ -66,14 +66,14 @@ export default function RunView({
   }
 
   const status = RUN_STATUS_META[run.status];
-  // 이 실행에 넣은 입력값(run.inputs) — 빈 값은 보여줄 게 없으니 건너뛴다(v3는 보통 {input: "<자유 텍스트>"} 하나).
+  // 이 실행에 넣은 입력값(run.inputs) — 빈 값은 보여줄 게 없으니 건너뛴다(보통 {input: "<자유 텍스트>"} 하나).
   const inputValues = showInputs
     ? Object.values(run.inputs ?? {}).filter((v) => v != null && v !== "")
     : [];
 
   return (
     <div className="flex flex-col gap-4">
-      {/* 헤더: 상태 + 합계(total_tokens/cost는 항상 존재, 노드 합 직접 계산 ❌ — §9-6). */}
+      {/* 헤더: 상태 + 합계(total_tokens/cost는 항상 존재, 노드 합 직접 계산 ❌). */}
       <div className="flex items-center gap-3">
         <Badge className={cn(status.className)}>{status.label}</Badge>
         <span className="text-xs text-steel">
@@ -95,7 +95,7 @@ export default function RunView({
         </section>
       )}
 
-      {/* 최종 결과 — status로 분기해 읽는다(§5-2 오버로드). */}
+      {/* 최종 결과 — status로 분기해 읽는다. */}
       {run.status === "done" && (
         <FinalResult result={run.final_result as Record<string, unknown> | null} />
       )}
@@ -164,7 +164,7 @@ function FinalResult({ result }: { result: Record<string, unknown> | null }) {
   );
 }
 
-// error: final_result = { partial, failed_node }. error 메시지 + 멈춘 지점 + 그때까지의 부분 결과(§9-4).
+// error: final_result = { partial, failed_node }. error 메시지 + 멈춘 지점 + 그때까지의 부분 결과.
 function ErrorResult({
   error,
   result,

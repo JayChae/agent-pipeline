@@ -1,5 +1,5 @@
 // 백엔드 계약(schemas.py·models.py)을 그대로 옮긴 TS 타입.
-// ⚠ 원칙 ④: 백엔드 필드명을 절대 바꾸지 않는다(이 파일이 프론트·백엔드의 "공통 언어").
+// ⚠ 백엔드 필드명을 절대 바꾸지 않는다(이 파일이 프론트·백엔드의 "공통 언어").
 import type { Node, Edge, Viewport } from "@xyflow/react";
 
 // ── 그래프(React Flow toObject() 결과) ─────────────────────────
@@ -12,11 +12,11 @@ export interface ReactFlowGraph {
   viewport: Viewport;
 }
 
-// 노드별 data 모양(백엔드가 읽는 키 그대로 — §8에서 상세).
-// status·output은 "실행 중에만" 폴링으로 채우는 런타임 값(저장 시 제거 — §13).
+// 노드별 data 모양(백엔드가 읽는 키 그대로).
+// status·output은 "실행 중에만" 폴링으로 채우는 런타임 값(저장 시 제거).
 // ⚠ React Flow v12는 노드 data가 `Record<string, unknown>`을 만족해야 한다(`Node<Data, ...>` 제약).
 //   TS `interface`는 이를 자동 만족하지 못하고 `type` 별칭은 만족하므로 셋 다 type으로 둔다(공식 문서 권장).
-// Input 노드는 설정이 없다 — 입력은 실행 시 자유 텍스트 한 덩어리로 들어온다(단순화 v3).
+// Input 노드는 설정이 없다 — 입력은 실행 시 자유 텍스트 한 덩어리로 들어온다.
 export type InputNodeData = {
   status?: NodeStatus;
   output?: unknown;
@@ -50,7 +50,7 @@ export interface PipelineResponse extends PipelineSummary {
 }
 
 // ── Run / 폴링 ─────────────────────────────────────────────────
-// ⚠ "cancelled" 상태는 없다 — 취소/타임아웃도 "error"로 마감(§9).
+// ⚠ "cancelled" 상태는 없다 — 취소/타임아웃도 "error"로 마감.
 export type RunStatus = "running" | "done" | "error";
 export type NodeStatus = "running" | "done" | "error"; // 노드 1개의 상태
 

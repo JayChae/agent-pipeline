@@ -1,4 +1,4 @@
-// 우측 속성 패널의 '교통정리' — 선택된 노드의 type에 따라 알맞은 폼을 렌더한다(§7-4·§8).
+// 우측 속성 패널의 '교통정리' — 선택된 노드의 type에 따라 알맞은 폼을 렌더한다.
 import { isAgentNode, type AppNode } from "../nodeTypes";
 import InputPanel from "./InputPanel";
 import AgentPanel from "./AgentPanel";
@@ -11,7 +11,7 @@ export default function PropertyPanel({
   nodes: AppNode[];
   selectedNodeId: string | null;
 }) {
-  // "선택된 노드 객체"는 상태로 두지 않고 계산한다(원칙 ②). 선택이 풀렸거나 노드가 사라지면 null.
+  // "선택된 노드 객체"는 상태로 두지 않고 계산한다. 선택이 풀렸거나 노드가 사라지면 null.
   const selected = selectedNodeId ? (nodes.find((n) => n.id === selectedNodeId) ?? null) : null;
 
   if (!selected) {
@@ -19,7 +19,7 @@ export default function PropertyPanel({
   }
 
   // ⚠ key={selected.id}: 다른 노드를 고르면 패널을 remount → 폼이 새 노드 값으로 리셋된다.
-  //   useEffect로 동기화하지 않아도 돼 원칙 ③(useEffect 최소)을 지킨다.
+  //   useEffect로 동기화하지 않아도 된다(useEffect 최소).
   // ⚠ data를 읽는 건 Agent뿐이라 isAgentNode를 먼저 좁히고, 설정 없는 Input/Output은 n.type 문자열로 가른다
   //   (Input/Output은 모양이 같아 둘을 타입가드로 가르면 일부 TS에서 never로 무너지므로).
   if (isAgentNode(selected)) return <AgentPanel key={selected.id} node={selected} nodes={nodes} />;

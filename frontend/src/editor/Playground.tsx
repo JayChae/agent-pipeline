@@ -1,5 +1,5 @@
 // 플레이그라운드 — 실행 서랍(shadcn Sheet, 오른쪽). ⚠ 비모달(modal=false)이라 캔버스가 흐려지지 않고 그대로 보인다
-//   → 노드가 빛나는 걸 옆에서 본다(§9, 피드백 #2). 바깥(캔버스) 클릭으로는 닫히지 않는다.
+//   → 노드가 빛나는 걸 옆에서 본다(피드백 #2). 바깥(캔버스) 클릭으로는 닫히지 않는다.
 //   ① 입력 텍스트(자유 텍스트 한 칸) ② 실행/취소 버튼 ③ <RunView/>(결과).
 // ⚠ 폴링(runId + useRunPolling)은 Sheet '바깥'(이 컴포넌트 최상위)에 둔다 — Sheet는 닫히면 내용이
 //   unmount돼 폴링이 끊기기 때문(설계 결정 A). 이 컴포넌트는 Toolbar 안이라 서랍 열림과 무관히 살아 있다.
@@ -63,7 +63,7 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
       )
     : {};
 
-  // 실행 전 점검(§8·§11): 백엔드 validate_graph를 미러링한 '문제 목록'을 서랍이 열렸을 때만 계산.
+  // 실행 전 점검: 백엔드 validate_graph를 미러링한 '문제 목록'을 서랍이 열렸을 때만 계산.
   // 비어 있으면 통과 → 실행 버튼 활성. 하나라도 있으면 아래 목록을 보여주고 버튼을 비활성으로 막는다.
   // ⚠ getNodes()는 '구독'이 아니라 그때의 스냅샷이다 — 패널에서 노드를 고치면 목록이 갱신되는 건,
   //   이 컴포넌트가 nodes 상태 주인(EditorPage)의 '메모이즈되지 않은' 자식이라 함께 재렌더되기 때문.
@@ -87,7 +87,7 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
       toast.error("저장하지 않은 변경사항이 있습니다. 먼저 저장하세요.");
       return;
     }
-    // 입력은 자유 텍스트 한 덩어리 — 약속된 키 "input"에 담아 그대로 보낸다(단순화 v3).
+    // 입력은 자유 텍스트 한 덩어리 — 약속된 키 "input"에 담아 그대로 보낸다.
     clearGlow(); // 이전 실행의 글로우 잔상 청소(결정 D).
     setStarting(true);
     try {
@@ -97,7 +97,7 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
       });
       setRunId(run_id); // runId 변경 → useRunPolling이 폴링 시작
     } catch (err) {
-      toast.error(toMessage(err)); // 422 detail 등을 그대로(§5-1)
+      toast.error(toMessage(err)); // 422 detail 등을 그대로
     } finally {
       setStarting(false);
     }
@@ -107,7 +107,7 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
     if (runId === null) return;
     try {
       await api.cancelRun(runId);
-      // ⚠ 취소는 즉시 상태를 안 바꾼다 — 폴링이 status==="error"(사유 "실행이 취소되었습니다.")로 마감(§9-5).
+      // ⚠ 취소는 즉시 상태를 안 바꾼다 — 폴링이 status==="error"(사유 "실행이 취소되었습니다.")로 마감.
       toast.message("취소를 요청했습니다…");
     } catch (err) {
       toast.error(toMessage(err));
@@ -151,7 +151,7 @@ export default function Playground({ pipelineId, isDirty, applyGlow, clearGlow }
         </div>
 
         <SheetFooter>
-          {/* 실행 전 점검에 걸린 문제 목록 — 있을 때만, 버튼 바로 위에 옅은 빨강으로 안내(§11). */}
+          {/* 실행 전 점검에 걸린 문제 목록 — 있을 때만, 버튼 바로 위에 옅은 빨강으로 안내. */}
           {!running && problems.length > 0 && (
             <ul className="rounded-md border border-status-error/30 bg-status-error/5 p-3 text-sm text-status-error">
               {problems.map((p) => (

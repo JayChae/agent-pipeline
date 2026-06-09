@@ -1,5 +1,5 @@
-// 에이전트(Agent) 노드 패널 — 시스템의 핵심. label/model/프롬프트만 편집한다(단순화 v3).
-// 출력은 항상 텍스트 — 출력 스키마·재시도·집중칸(fieldId)은 제거됨(Simplification-Proposal.md).
+// 에이전트(Agent) 노드 패널 — 시스템의 핵심. label/model/프롬프트만 편집한다.
+// 출력은 항상 텍스트 — 출력 스키마·재시도·집중칸(fieldId)은 제거됨.
 import { useReactFlow } from "@xyflow/react";
 
 import type { AgentNodeData } from "@/lib/types";
@@ -23,7 +23,7 @@ export default function AgentPanel({ node, nodes }: { node: AgentFlowNode; nodes
   const data = node.data;
   const update = (patch: Partial<AgentNodeData>) => updateNodeData(node.id, patch);
 
-  // 파생값(외부 state ❌ — 그때그때 nodes에서 계산, 원칙 ②): label 중복/빈값 검사(§11).
+  // 파생값(외부 state ❌ — 그때그때 nodes에서 계산): label 중복/빈값 검사.
   //  ⚠ 가드(isAgentNode)로 좁힌다 — 인라인 `n.type === ...` narrowing은 일부 TS 버전에서 실패(nodeTypes.ts).
   const labelEmpty = data.label.trim() === "";
   // ⚠ 백엔드(graph.py)는 label을 '있는 그대로'(trim 안 함) 키로 쓰고 중복을 검사한다 → 프론트 경고도 raw로 맞춘다.

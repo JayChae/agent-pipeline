@@ -13,14 +13,14 @@ import type { AppNode } from "@/editor/nodeTypes";
 import { newId } from "@/lib/utils";
 
 // 실행 상태(running/done/error) → 뱃지 라벨·색(@theme의 status 토큰). 한 곳에 둬서
-// 캔버스 노드 뱃지(NodeShell)와 실행 결과(RunView)가 같은 라벨·색을 공유한다(§9·§12).
+// 캔버스 노드 뱃지(NodeShell)와 실행 결과(RunView)가 같은 라벨·색을 공유한다.
 export const RUN_STATUS_META: Record<NodeStatus, { label: string; className: string }> = {
   running: { label: "실행 중", className: "bg-status-running text-white animate-pulse" },
   done: { label: "완료", className: "bg-status-done text-teal-deep" }, // 밝은 초록 → 글자는 어둡게
   error: { label: "오류", className: "bg-status-error text-white" },
 };
 
-// 에이전트 모델 선택지(AgentPanel Select용 — §5-4).
+// 에이전트 모델 선택지(AgentPanel Select용).
 // ⚠ agent_factory 규칙: bare "openai:"는 거부 → "openai-chat:"/"anthropic:"만.
 export const MODEL_OPTIONS: { value: string; label: string }[] = [
   { value: "anthropic:claude-sonnet-4-6", label: "Claude Sonnet 4.6 (기본·균형)" },
@@ -41,13 +41,13 @@ export const TOOL_OPTIONS: { id: string; label: string; description: string }[] 
 // ⚠ 한 곳에만 두는 이유: 양쪽이 그냥 문자열이라 한쪽 오타는 타입 오류 없이 모든 드롭을 조용히 깨뜨린다.
 export const RF_DRAG_MIME = "application/reactflow";
 
-// 실행 입력의 약속된 키 — Playground가 {[RUNTIME_INPUT_KEY]: 텍스트}로 보내고 백엔드가 읽는다(단순화 v3).
+// 실행 입력의 약속된 키 — Playground가 {[RUNTIME_INPUT_KEY]: 텍스트}로 보내고 백엔드가 읽는다.
 // ⚠ 백엔드 graph.py RUNTIME_INPUT_KEY와 값이 일치해야 한다 — 한쪽만 바꾸면 빈 입력으로 조용히 실행된다.
 export const RUNTIME_INPUT_KEY = "input";
 
 // 노드 타입별 메타데이터 한 곳 — 라벨·아이콘·단일제한(파이프당 1개).
 // 팔레트·커스텀 노드(Input/Agent/Output)·기본 data가 모두 여기서 읽어, 이름/아이콘/제한을 한 군데서 바꾼다.
-//   single=true: Input·Output처럼 파이프당 1개만 허용(팔레트 비활성 + 드롭 가드가 함께 참조 — §11).
+//   single=true: Input·Output처럼 파이프당 1개만 허용(팔레트 비활성 + 드롭 가드가 함께 참조).
 export const NODE_META: Record<
   NodeType,
   { label: string; icon: LucideIcon; single: boolean }
@@ -57,7 +57,7 @@ export const NODE_META: Record<
   output: { label: "결과", icon: LogOutIcon, single: true },
 };
 
-// 팔레트에서 새 노드를 떨굴 때 채워 넣는 기본 data(4단계에서 사용).
+// 팔레트에서 새 노드를 떨굴 때 채워 넣는 기본 data.
 // ⚠ 호출할 때마다 '새' 객체를 반환하는 함수로 둔다 — 고정 객체를 공유하면 한 노드의 변경이 다른 노드로 샌다.
 //   반환 타입(`: InputNodeData`)을 명시해 각 기본값이 타입과 맞는지 컴파일 시 검증한다(satisfies 대체).
 export const NODE_DEFAULTS = {

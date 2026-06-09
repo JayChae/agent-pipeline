@@ -1,4 +1,4 @@
-// 좌측 팔레트 — 노드를 드래그해 캔버스에 떨군다(HTML Drag&Drop, 데스크톱 전제 §13).
+// 좌측 팔레트 — 노드를 드래그해 캔버스에 떨군다(HTML Drag&Drop, 데스크톱 전제).
 // 드래그 시작 때 노드 타입을 dataTransfer에 실어 보내고, Canvas의 onDrop이 같은 키로 꺼내 노드를 만든다.
 import type { DragEvent } from "react";
 
@@ -17,7 +17,7 @@ function onDragStart(event: DragEvent, type: NodeType) {
 }
 
 // takenTypes: 지금 캔버스에 존재하는 노드 '타입 집합'(EditorShell이 계산해 넘김).
-// 노드 배열 전체가 아니라 타입 멤버십만 받아, 위치 드래그 같은 무관한 변경과 분리한다(원칙 ②).
+// 노드 배열 전체가 아니라 타입 멤버십만 받아, 위치 드래그 같은 무관한 변경과 분리한다.
 // (React Flow가 node.type을 string으로 주므로 Set<string> — has(nodeType)는 그대로 동작.)
 export default function Palette({ takenTypes }: { takenTypes: Set<string> }) {
   return (
@@ -31,7 +31,7 @@ export default function Palette({ takenTypes }: { takenTypes: Set<string> }) {
       <div className="flex flex-col gap-2">
         {PALETTE_TYPES.map((type) => {
           const { label, icon: Icon, single } = NODE_META[type];
-          // 파생값 계산(별도 state ❌ — 원칙 ②): single 타입이 이미 캔버스에 있으면 비활성.
+          // 파생값 계산(별도 state ❌): single 타입이 이미 캔버스에 있으면 비활성.
           const disabled = single && takenTypes.has(type);
           return (
             <Card

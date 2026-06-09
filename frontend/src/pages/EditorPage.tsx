@@ -1,5 +1,5 @@
 // 에디터 화면 — 캔버스 + 3분할 셸(툴바/팔레트/캔버스/속성패널). 상태(nodes/edges/선택)는 여기가 소유.
-// 6단계: 저장/불러오기. loader가 가져온 그래프로 복원하고, 상단 Toolbar가 저장(POST/PUT)한다.
+// 저장/불러오기. loader가 가져온 그래프로 복원하고, 상단 Toolbar가 저장(POST/PUT)한다.
 import { useCallback, useRef, useState } from "react";
 import { ReactFlowProvider, useNodesState, useEdgesState } from "@xyflow/react";
 import type {
@@ -55,7 +55,7 @@ type EditorProps = { loaded: PipelineResponse | null; pipelineId: number | null 
 function Editor({ loaded, pipelineId }: EditorProps) {
   const restored = loaded?.graph ?? null;
 
-  // 직접 드는 상태(원칙 ②): nodes/edges(React Flow 훅) + 선택 노드 id.
+  // 직접 드는 상태: nodes/edges(React Flow 훅) + 선택 노드 id.
   // loader 그래프가 있으면 복원, 없으면(/editor/new) 기본 Input·Output을 seed.
   // ⚠ restored.nodes는 일반 Node[]지만 우리가 저장한 그래프라 AppNode[]로 단언(seed 경계에서 1회).
   const [initialNodes] = useState<AppNode[]>(() =>
@@ -77,7 +77,7 @@ function Editor({ loaded, pipelineId }: EditorProps) {
   }, []);
   const isDirty = useCallback(() => dirty.current, []);
 
-  // 실행 글로우(7단계) — 폴링이 받은 '변한 노드만' status/output을 노드 data에 반영한다.
+  // 실행 글로우 — 폴링이 받은 '변한 노드만' status/output을 노드 data에 반영한다.
   // ⚠ updateNodeData 대신 '함수형 setNodes'를 쓴다: 함수형 set은 onNodesChange를 거치지 않아
   //   글로우가 그래프를 dirty로 만들지 않는다(실행만 했는데 이탈 경고가 뜨던 문제 제거).
   //   data에는 화면이 쓰는 status/output만 병합(tokens 등은 RunView가 run.nodes에서 읽으므로 노드엔 안 넣음).
@@ -108,13 +108,13 @@ function Editor({ loaded, pipelineId }: EditorProps) {
   );
 
   // 이탈 경고(결정 D3) — 변경이 있는 채 '앱 내 다른 화면'으로 이동하면 가로챈다.
-  // ⚠ useBlocker는 새로고침/탭 닫기는 못 막는다(클라이언트 이동만) — 의도적으로 범위 밖(원칙 ③).
+  // ⚠ useBlocker는 새로고침/탭 닫기는 못 막는다(클라이언트 이동만) — 의도적으로 범위 밖.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       dirty.current && currentLocation.pathname !== nextLocation.pathname,
   );
 
-  // 팔레트가 쓰는 '존재하는 타입 집합' — 멤버십만 넘겨 위치 변경과 분리(원칙 ②).
+  // 팔레트가 쓰는 '존재하는 타입 집합' — 멤버십만 넘겨 위치 변경과 분리.
   const takenTypes = new Set(nodes.map((n) => n.type));
 
   // 실행 중 '데이터 흐름' 애니메이션 — 실행 중이면(노드 하나라도 running) 모든 엣지를 animated로.
@@ -146,11 +146,11 @@ function Editor({ loaded, pipelineId }: EditorProps) {
     if (deleted.some((n) => n.id === selectedNodeId)) setSelectedNodeId(null);
   };
 
-  // Provider는 useReactFlow(toObject/screenToFlowPosition 등)를 쓰는 Toolbar·Canvas를 감싸야 한다(§13).
+  // Provider는 useReactFlow(toObject/screenToFlowPosition 등)를 쓰는 Toolbar·Canvas를 감싸야 한다.
   return (
     <ReactFlowProvider>
       <div className="flex h-svh flex-col bg-surface">
-        {/* 상단 툴바 — Provider 안이라 toObject()로 저장 가능(§7-5). */}
+        {/* 상단 툴바 — Provider 안이라 toObject()로 저장 가능. */}
         <Toolbar
           pipelineId={pipelineId}
           initialName={loaded?.name ?? ""}

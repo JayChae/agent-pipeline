@@ -1,4 +1,4 @@
-// 에디터 상단 툴바 — 이름/설명 편집 + 저장/실행/뒤로(§7-5).
+// 에디터 상단 툴바 — 이름/설명 편집 + 저장/실행/뒤로.
 // ⚠ 저장은 useReactFlow().toObject()가 필요해 반드시 <ReactFlowProvider> 안에서 렌더돼야 한다.
 //   (EditorPage가 Provider로 감싸 이 Toolbar를 헤더 자리에 둔다.)
 import { useState } from "react";
@@ -21,9 +21,9 @@ type ToolbarProps = {
   initialDescription: string;
   markDirty: () => void; // 이름/설명을 고치면 '변경됨' 표시(이탈 경고용)
   clearDirty: () => void; // 저장 성공 시 '변경 없음'으로 — 우리 리다이렉트가 막히지 않게
-  isDirty: () => boolean; // Playground가 '저장 안 됨'이면 실행을 막도록(7단계)
-  applyGlow: (delta: Record<string, NodeState>) => void; // 폴링 델타를 캔버스에 반영(7단계)
-  clearGlow: () => void; // 실행 글로우/뱃지 청소(7단계)
+  isDirty: () => boolean; // Playground가 '저장 안 됨'이면 실행을 막도록
+  applyGlow: (delta: Record<string, NodeState>) => void; // 폴링 델타를 캔버스에 반영
+  clearGlow: () => void; // 실행 글로우/뱃지 청소
 };
 
 export default function Toolbar({
@@ -45,7 +45,7 @@ export default function Toolbar({
   const navigate = useNavigate();
 
   async function handleSave() {
-    // 1) 현재 그래프를 통째로 꺼내(toObject) 런타임 필드(status/output)를 뺀다(§5-2·§13).
+    // 1) 현재 그래프를 통째로 꺼내(toObject) 런타임 필드(status/output)를 뺀다.
     const graph = stripRuntimeFields(toObject() as ReactFlowGraph);
     const body = {
       name: name.trim() || "제목 없는 파이프라인", // 빈 이름은 목록에서 보기 안 좋으니 기본값
@@ -64,7 +64,7 @@ export default function Toolbar({
       // 생성 직후엔 새 id로 이동 → loader가 다시 불러와 화면이 '저장된 상태'가 된다.
       if (isNew) navigate(`/editor/${saved.id}`);
     } catch (err) {
-      toast.error(toMessage(err)); // 404/422/네트워크 메시지를 그대로 보여준다(§5-1)
+      toast.error(toMessage(err)); // 404/422/네트워크 메시지를 그대로 보여준다
     } finally {
       setSaving(false);
     }

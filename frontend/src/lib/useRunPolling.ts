@@ -1,4 +1,4 @@
-// 실행 상태 폴링 훅 — ⚠ 이 파일이 프로젝트의 '유일한' useEffect/setInterval(원칙 ③·§9).
+// 실행 상태 폴링 훅 — ⚠ 이 파일이 프로젝트의 '유일한' useEffect/setInterval.
 // ~1초마다 GET /api/runs/{id}?since=cursor 로 '바뀐 노드만'(델타) 받아:
 //   ① onDelta로 캔버스에 반영(에디터에서만 — 변한 노드만 updateNodeData) ②델타를 내부에서 누적해
 //   run.nodes를 '항상 전체'로 유지(RunView가 Drawer·상세 페이지 양쪽에서 동일 동작). status가 done/error면 정지.
@@ -30,8 +30,8 @@ export function useRunPolling(
         const data = await api.getRun(id, cursor); // GET /api/runs/{id}?since=cursor
         if (!alive) return;
         cursor = data.cursor; // 받은 cursor를 다음 since로
-        onDelta?.(data.nodes); // 캔버스: 바뀐 노드만 updateNodeData(전체 setNodes ❌ — §13)
-        // 델타를 누적해 run.nodes를 '항상 전체'로 유지(외부 누적 state 없이 여기 한 곳뿐 — 원칙 ②).
+        onDelta?.(data.nodes); // 캔버스: 바뀐 노드만 updateNodeData(전체 setNodes ❌)
+        // 델타를 누적해 run.nodes를 '항상 전체'로 유지(외부 누적 state 없이 여기 한 곳뿐).
         // ⚠ 같은 run일 때만 이전 nodes를 병합한다 — runId가 바뀐 직후 첫 틱이 옛 실행 노드를 물려받지 않게.
         setRun((prev) => {
           // 같은 run의 누적분만 물려받는다(runId가 다르면 null → ...undefined=빈 병합 → 옛 실행 잔상 없음).

@@ -1,5 +1,5 @@
 // 첫 화면 — 파이프라인 목록(카드 그리드). 데이터는 loader가 들고 오고(아래 useLoaderData),
-// 삭제는 router.tsx의 action이 처리한다(fetcher로 호출만) → 이 파일에 useEffect가 0개다(원칙 ③).
+// 삭제는 router.tsx의 action이 처리한다(fetcher로 호출만) → 이 파일에 useEffect가 0개다.
 import { useState } from "react";
 import { useLoaderData, useFetcher, Link } from "react-router-dom";
 import { MoreVerticalIcon, Trash2Icon } from "lucide-react";

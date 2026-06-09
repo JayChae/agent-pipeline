@@ -62,7 +62,7 @@
   --color-ink: #001e2b;
   --color-slate: #3d4f5b;
   --color-steel: #5c6c7a;
-  /* 노드 상태색 (§9) */
+  /* 노드 상태색 */
   --color-status-running: #fa6e39;
   --color-status-done: #00ed64;
   --color-status-error: #f06bb8;

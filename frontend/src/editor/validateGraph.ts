@@ -1,6 +1,6 @@
-// 실행 전 점검(§8·§11) — 백엔드 graph.py:validate_graph(33-76)를 프론트 UX로 미러링한다.
+// 실행 전 점검 — 백엔드 graph.py:validate_graph를 프론트 UX로 미러링한다.
 // 위반 항목을 '친절한 한국어 한 줄'들의 배열로 돌려준다(빈 배열 = 통과). 막기 위함이 아니라
-// 서버 왕복 전에 '미리 알려주기'가 목적 — 최종 게이트는 여전히 백엔드 422다(설계 §11).
+// 서버 왕복 전에 '미리 알려주기'가 목적 — 최종 게이트는 여전히 백엔드 422다.
 import { isAgentNode, type AppNode } from "./nodeTypes";
 
 export function validateGraph(nodes: AppNode[]): string[] {
@@ -18,7 +18,7 @@ export function validateGraph(nodes: AppNode[]): string[] {
   //   ⚠ label은 타입상 string이지만, 복원된 그래프(EditorPage가 검증 없이 AppNode로 단언)엔
   //      없을 수 있어 `?? ""`로 방어한다(없으면 빈 이름으로 취급 → 아래 빈값 안내가 잡는다).
   //   ⚠ 빈 label은 백엔드 validate_graph가 '단일이면' 허용하지만(집계 키가 None으로 깨질 뿐),
-  //      여기선 의도적으로 더 엄격히 막는다(설계 §11 = AgentPanel과 동일) — mirror 버그가 아니다.
+  //      여기선 의도적으로 더 엄격히 막는다(AgentPanel과 동일) — mirror 버그가 아니다.
   const labels = agents.map((a) => a.data.label ?? "");
   if (labels.some((l) => l.trim() === ""))
     problems.push("이름(label)이 비어 있는 에이전트가 있어요. 모두 이름을 지어주세요.");

@@ -1,4 +1,4 @@
-// 속성 패널 3종(Input/Agent/Output)이 공유하는 작은 레이아웃 조각 — "직접 만드는 건 패널 레이아웃뿐"(원칙 ①).
+// 속성 패널 3종(Input/Agent/Output)이 공유하는 작은 레이아웃 조각 — "직접 만드는 건 패널 레이아웃뿐".
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -32,7 +32,7 @@ export function InfoPanel({
   );
 }
 
-// 라벨 + 컨트롤 한 묶음(세로). hint는 컨트롤 아래 작은 안내 — error=true면 빨간색(§11 "알려주기").
+// 라벨 + 컨트롤 한 묶음(세로). hint는 컨트롤 아래 작은 안내 — error=true면 빨간색("알려주기").
 export function Field({
   label,
   children,

@@ -1,4 +1,4 @@
-// 결과(Output) 노드 패널 — 설정할 게 없다. 무엇을 하는 노드인지 설명만 보여준다(§8-3).
+// 결과(Output) 노드 패널 — 설정할 게 없다. 무엇을 하는 노드인지 설명만 보여준다.
 import { NODE_META } from "@/lib/constants";
 import { InfoPanel } from "./parts";
 
