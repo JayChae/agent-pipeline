@@ -10,7 +10,9 @@ Two halves:
 - `backend/` — FastAPI + Pydantic AI + SQLModel/SQLite. Validates and executes graphs; exposes status via polling.
 - `frontend/` — React 19 + React Flow v12 + Vite + Tailwind v4 + shadcn/ui. The editor + run-monitor UI.
 
-The code is heavily commented in Korean, and those comments cite section numbers (`§7`, `§13`, …) from `_docs/Architecture.md`. **Read that design doc when a comment references a section you need to understand** — it is the source of truth for why the seams are shaped the way they are.
+The clean, current design blueprint lives in [`_architecture/`](_architecture/) — **start there**: [전체/overview](_architecture/index.md) · [backend](_architecture/backend.md) · [frontend](_architecture/frontend.md). It describes the system as it is today (current design only — no roadmap or version history) and is the source of truth for the current design.
+
+The code is also heavily commented in Korean, and some comments cite section numbers (`§7`, `§13`, …) from the older `_docs/Architecture.md` (a mixed design + progress + history doc). Read it when a comment references a specific section number, but treat `_architecture/` as the authoritative description of how things are shaped now.
 
 ## Commands
 
