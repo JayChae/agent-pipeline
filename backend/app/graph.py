@@ -1,8 +1,7 @@
 """그래프(UI가 내놓는 {nodes, edges} JSON)를 실행 전에 다루는 순수 함수 모음.
 
-설계 근거: Architecture.md §7(graph.py: validate_graph·topo_sort·gather_upstream_outputs).
 여기엔 DB도 async도 없다 — 그래프 dict만 받아 검사·정렬·상류수집을 한다. 덕분에
-테스트하기 쉽고, executor(§7)는 이 함수들을 조립만 한다.
+테스트하기 쉽고, executor는 이 함수들을 조립만 한다.
 
 노드/엣지 모양(React Flow `toObject()`):
     node = {"id": str, "type": "input"|"agent"|"output", "data": {...}}
@@ -30,7 +29,7 @@ def node_label(node: dict) -> str:
     data = node.get("data") or {}
     return data.get("label") or NODE_TYPE_LABELS.get(node["type"]) or node["id"]
 
-# 입력은 자유 텍스트 한 덩어리로 통일했다(단순화 v3 — Simplification-Proposal.md).
+# 입력은 자유 텍스트 한 덩어리로 통일했다.
 # 그래서 입력 양식(inputSchema)·타입 검증이 없다 — build_deps가 이 키 하나만 읽는다.
 # 실행 입력의 약속된 키 — 프론트(Playground)가 쓰고 build_deps가 읽는 양면 계약(프론트 constants.ts RUNTIME_INPUT_KEY와 값이 일치해야 함).
 RUNTIME_INPUT_KEY = "input"
@@ -47,11 +46,11 @@ def find_output_node(graph: dict) -> dict:
 
 
 def validate_graph(graph: dict) -> None:
-    """실행 전 최소 검증(§7). 위반 시 사람이 읽을 ValueError를 던진다.
+    """실행 전 최소 검증. 위반 시 사람이 읽을 ValueError를 던진다.
 
     - 빈 그래프 거부
     - Input 정확히 1개, Output 정확히 1개
-    - Agent 노드 label 고유성(겹치면 fan-in 상류 출력이 조용히 덮어써짐 → §4·§7)
+    - Agent 노드 label 고유성(겹치면 fan-in 상류 출력이 조용히 덮어써짐)
     - Agent 노드 model 필수(없으면 실행 시 KeyError → 미리 명확히 거부)
     - Agent 노드 tools id가 백엔드 레지스트리(TOOL_REGISTRY)에 있는지(어긋나면 조용히 빠짐 → 미리 거부)
     """
@@ -69,7 +68,7 @@ def validate_graph(graph: dict) -> None:
 
     # Agent 노드 검사 — 한 번 거른 뒤(agents) 두 규칙을 차례로 확인한다.
     agents = [n for n in nodes if n["type"] == AGENT]
-    # ① label 고유성: upstream을 label로 키잉하므로 중복은 fan-in 출력을 조용히 덮어쓴다(§4·§7).
+    # ① label 고유성: upstream을 label로 키잉하므로 중복은 fan-in 출력을 조용히 덮어쓴다.
     seen = set()
     for n in agents:
         label = (n.get("data") or {}).get("label")
@@ -80,7 +79,7 @@ def validate_graph(graph: dict) -> None:
     for n in agents:
         data = n.get("data") or {}
         # ② model 필수: 없으면 실행 시 build_agent가 data["model"] KeyError로 죽어 불친절한
-        #    메시지로 run이 error 마감된다 → 곧 비개발자가 노드를 조립하므로 미리 거부(§4·§7).
+        #    메시지로 run이 error 마감된다 → 곧 비개발자가 노드를 조립하므로 미리 거부.
         if not data.get("model"):
             raise ValueError(f"Agent 노드에 model이 없습니다 (label={data.get('label')!r})")
         # ③ tools id가 백엔드 TOOL_REGISTRY에 있는지: 프런트 TOOL_OPTIONS와 어긋나면(이름 변경·오타)
@@ -109,7 +108,7 @@ def graph_error(graph: dict) -> str | None:
     /runs/start 게이트가 이걸 받아 422로 변환한다 — validate_graph의 ValueError가 워커
     스레드를 넘어 500으로 새는 걸 여기 한곳에서 막는다. 검증 '규칙'은 여전히 validate_graph
     한곳에만 있다(불변식 ⑤). 이건 HTTP 입구용 얇은 어댑터일 뿐이고, execute()는 그대로
-    raise하는 validate_graph를 직접 쓴다(§13 워커 자기방어).
+    raise하는 validate_graph를 직접 쓴다(워커 자기방어).
     """
     try:
         validate_graph(graph)
@@ -119,7 +118,7 @@ def graph_error(graph: dict) -> str | None:
 
 
 def topo_sort(nodes: list[dict], edges: list[dict]) -> list[dict]:
-    """Kahn 알고리즘으로 위상정렬한 노드 리스트를 반환. 사이클이면 ValueError(§7).
+    """Kahn 알고리즘으로 위상정렬한 노드 리스트를 반환. 사이클이면 ValueError.
 
     위상정렬 = 화살표(엣지) 방향을 어기지 않게 노드를 한 줄로 세우는 것.
     """
@@ -151,7 +150,7 @@ def topo_sort(nodes: list[dict], edges: list[dict]) -> list[dict]:
 def gather_upstream_outputs(
     node: dict, edges: list[dict], outputs: dict, nodes_by_id: dict
 ) -> dict:
-    """이 노드의 직속 상류(들어오는 엣지의 출발 노드) 중 Agent 출력만 모은다(§4·§7).
+    """이 노드의 직속 상류(들어오는 엣지의 출발 노드) 중 Agent 출력만 모은다.
 
     Input 노드 출력(None)은 제외 — 입력은 이미 deps로 주입되므로 중복 방지.
     반환: {agentLabel: 그 노드 출력 텍스트(str)}. fan-in이면 여러 개.
@@ -169,9 +168,9 @@ def gather_upstream_outputs(
 
 
 def build_deps(inputs: dict) -> NodeDeps:
-    """실행 입력(inputs)을 NodeDeps로 만드는 seam(§7).
+    """실행 입력(inputs)을 NodeDeps로 만드는 seam.
 
-    입력은 자유 텍스트 한 덩어리다(단순화 v3) — 약속된 키(RUNTIME_INPUT_KEY)에서 읽는다.
+    입력은 자유 텍스트 한 덩어리다 — 약속된 키(RUNTIME_INPUT_KEY)에서 읽는다.
     문자열이 아니거나 없으면 빈 문자열로 둔다(크래시 방지).
     """
     text = inputs.get(RUNTIME_INPUT_KEY)

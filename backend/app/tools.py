@@ -1,6 +1,5 @@
 """에이전트가 호출할 수 있는 '도구(tool)' 모음 — 데모용 깡통 구현.
 
-설계 근거: Architecture.md §4·Phase 6 (data.tools + TOOL_REGISTRY).
 개발자가 여기에 도구를 구현하고, 비개발자는 프런트에서 토글로 켠다.
 공식 문서(Pydantic AI tools): RunContext가 필요 없는 plain tool은
 타입힌트 + docstring이 있는 평범한 함수면 된다 — docstring의 인자 설명이

@@ -1,7 +1,7 @@
-"""A3 눈으로 확인용 러너 — `python -m app.run_cli`.
+"""눈으로 확인용 러너 — `python -m app.run_cli`.
 
 하드코딩 그래프(Input → Agent(재질문 생성) → Output)를 end-to-end로 실행하고,
-노드 상태(running→done)와 최종 재질문 결과를 콘솔에 찍는다(§7·§12 검증).
+노드 상태(running→done)와 최종 재질문 결과를 콘솔에 찍는다.
 
 API 키(OPENAI_API_KEY)가 있으면 실제 모델로, 없으면 TestModel로 폴백해 키 없이도 돈다.
 이 파일은 DB를 쓰지 않는다 — emit이 콘솔 print라 executor의 seam 순수성을 그대로 보여준다.

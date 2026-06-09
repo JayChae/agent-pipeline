@@ -1,4 +1,4 @@
-"""graph.py 단위 검증 — 검증·위상정렬·상류수집·deps정규화가 규칙대로 도는지(§7)."""
+"""graph.py 단위 검증 — 검증·위상정렬·상류수집·deps정규화가 규칙대로 도는지."""
 
 import pytest
 
@@ -159,7 +159,7 @@ def test_gather_keeps_str_outputs():
 # --- build_deps -------------------------------------------------------------
 
 def test_build_deps_reads_input_text():
-    """inputs["input"](자유 텍스트)가 deps.input_text로 들어간다(단순화 v3)."""
+    """inputs["input"](자유 텍스트)가 deps.input_text로 들어간다."""
     deps = build_deps({"input": "사고 일시는 작년쯤"})
     assert deps.input_text == "사고 일시는 작년쯤"
     assert deps.upstream == {}

@@ -1,7 +1,7 @@
-"""파이프라인 CRUD API — 워크플로우 그래프를 저장·조회·수정·삭제한다(§6).
+"""파이프라인 CRUD API — 워크플로우 그래프를 저장·조회·수정·삭제한다.
 
-설계 근거: Architecture.md §6·§10. 프론트 에디터(Phase 7)가 그래프를 저장하려면 이 API가
-먼저 필요하다. graph는 React Flow `toObject()`(= {nodes, edges, viewport})를 그대로 담는다.
+프론트 에디터가 그래프를 저장하려면 이 API가 먼저 필요하다. graph는 React Flow
+`toObject()`(= {nodes, edges, viewport})를 그대로 담는다.
 
 두 가지 결정:
 - 저장 시 구조 검증을 하지 않는다(미완성 초안 저장 허용). 잘못된 그래프는 /runs/start의

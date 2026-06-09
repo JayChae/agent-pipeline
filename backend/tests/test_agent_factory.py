@@ -1,7 +1,7 @@
-"""A2 단위 확인 — build_agent가 만든 Agent가 순수 텍스트(str)를 내는지(단순화 v3).
+"""build_agent 단위 확인 — 만든 Agent가 순수 텍스트(str)를 내는지.
 
 API 키 없이 검증한다(agent.override로 실제 모델 대신 TestModel을 끼움).
-출력은 항상 텍스트 — 출력 스키마/검증/재시도는 제거됨(Simplification-Proposal.md).
+출력은 항상 텍스트 — 출력 스키마/검증/재시도는 제거됨.
 """
 
 from pydantic_ai.models.test import TestModel
@@ -26,7 +26,7 @@ def test_build_agent_returns_text():
 
 
 def test_build_agent_attaches_tools():
-    """data.tools에 적힌 도구가 Agent에 실제로 '등록'된다 — 모르는 id는 빠진다(Phase 6).
+    """data.tools에 적힌 도구가 Agent에 실제로 '등록'된다 — 모르는 id는 빠진다.
 
     출력 타입(str)만 보면 도구를 안 붙여도 통과하므로(TestModel 특성) 검증이 못 된다 →
     실행 후 모델이 실제로 받은 '등록된 도구 목록'을 직접 확인한다(코드리뷰 #3).

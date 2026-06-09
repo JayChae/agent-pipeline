@@ -48,6 +48,6 @@ def init_db() -> None:
 
 
 def get_session() -> Generator[Session, None, None]:
-    # "쓸 때마다 짧게 열고 닫기" 원칙. A4 라우트에서 Depends로 사용.
+    # "쓸 때마다 짧게 열고 닫기" 원칙. 라우트에서 Depends로 사용.
     with Session(engine) as session:
         yield session

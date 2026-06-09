@@ -1,8 +1,7 @@
-"""실행 엔진 — 그래프를 위상정렬 순서대로 노드 1개씩 실행하는 단일 seam(§7).
+"""실행 엔진 — 그래프를 위상정렬 순서대로 노드 1개씩 실행하는 단일 seam.
 
-설계 근거: Architecture.md §7(execute pseudocode + run_node 분기).
 execute는 **DB를 모른다** — 상태 기록은 인자로 받은 `emit`만 한다(runlog.make_emit).
-그래서 A4(FastAPI 백그라운드 task)·§13(워커)이 이 함수를 그대로 재사용한다.
+그래서 FastAPI 백그라운드 task·워커가 이 함수를 그대로 재사용한다.
 """
 
 import asyncio
@@ -32,19 +31,19 @@ from app.models import (
 )
 
 # Agent에 넘기는 사용자 메시지의 기본값. "무엇을 하라"는 systemPrompt가, 데이터는 deps가
-# 담으므로 사용자 메시지는 얇은 트리거면 충분(§7). 노드가 userPrompt를 지정하면 그걸 쓴다.
+# 담으므로 사용자 메시지는 얇은 트리거면 충분. 노드가 userPrompt를 지정하면 그걸 쓴다.
 DEFAULT_USER_PROMPT = "위 맥락(입력·이전 단계 결과)을 바탕으로 지시된 작업을 수행하세요."
 
 
 async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout: float | None = None) -> dict:
-    """그래프를 끝까지 실행하고 Output 노드의 집계 결과(final_result)를 반환(§7).
+    """그래프를 끝까지 실행하고 Output 노드의 집계 결과(final_result)를 반환.
 
     인자:
         graph: {"nodes": [...], "edges": [...]} (React Flow toObject())
-        inputs: {"input": "<자유 텍스트>"} — 실행 시 입력(단순화 v3, 약속된 키 하나)
+        inputs: {"input": "<자유 텍스트>"} — 실행 시 입력(약속된 키 하나)
         emit: async (node_id, event, data) — 상태/결과를 기록(보통 runlog.make_emit)
         model_override: 테스트/CLI에서 TestModel 등을 주입(기본 None=노드 자기 모델 사용)
-        timeout: Agent 1회 호출의 제한 시간(초). None이면 무제한(CLI·기존 테스트). A4가 비용
+        timeout: Agent 1회 호출의 제한 시간(초). None이면 무제한(CLI·기존 테스트). runs.py가 비용
             안전핀으로 주입 — 초과 시 TimeoutError가 나 아래 except로 들어가 그 노드를 error 처리.
     """
     validate_graph(graph)
@@ -80,13 +79,13 @@ async def execute(graph: dict, inputs: dict, emit, model_override=None, timeout:
                     "message": str(e) or type(e).__name__,
                 })
             )
-            raise  # 파이프라인 중단 — 호출자(A4)가 부분결과+error로 Run을 마감한다.
+            raise  # 파이프라인 중단 — 호출자(runs.py)가 부분결과+error로 Run을 마감한다.
 
     return outputs[find_output_node(graph)["id"]]
 
 
 async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, timeout: float | None = None):
-    """노드 1개를 종류별로 실행하고, 시작/종료 상태를 emit한다(§7).
+    """노드 1개를 종류별로 실행하고, 시작/종료 상태를 emit한다.
 
     - Input: LLM 호출 없음. deps로 기여할 뿐이라 출력은 None(상류 수집에서 제외됨).
     - Output: 상류(직속 Agent 출력들)를 {label: output}로 집계 → final_result.
@@ -126,7 +125,7 @@ async def run_node(node: dict, deps, upstream: dict, emit, model_override=None, 
         duration_ms = int((perf_counter() - t0) * 1000)
 
         metrics = compute_metrics(result, node["data"]["model"], duration_ms)
-        # 어떤 툴이 어떤 인자로 호출돼 무엇을 반환했는지(§4·§7). 빈 리스트면 키 자체를 빼 → 툴 없는
+        # 어떤 툴이 어떤 인자로 호출돼 무엇을 반환했는지. 빈 리스트면 키 자체를 빼 → 툴 없는
         # Agent는 기존 done 페이로드와 동일(하위호환). NodeState extra="ignore"라 키가 없으면 필드도 안 생긴다.
         tool_calls = extract_tool_calls(result)
         # status:done을 함께 실어 폴링이 "노드별 최신 status"를 모든 노드에서 동일하게 읽게 한다.

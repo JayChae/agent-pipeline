@@ -1,4 +1,4 @@
-"""Pipeline CRUD API(/api/pipelines) end-to-end 검증(§6).
+"""Pipeline CRUD API(/api/pipelines) end-to-end 검증.
 
 저장↔복원, soft delete(목록/조회에서 제외), 부분 수정, 그리고 soft-deleted 파이프라인으로는
 실행을 시작할 수 없음(runs.py 가드)을 HTTP로 확인한다.

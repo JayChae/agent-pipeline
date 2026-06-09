@@ -1,7 +1,7 @@
 """Agent 실행 결과 → 요약지표(토큰·비용·시간·재시도) 추출. 순수 함수, DB 없음.
 
-설계 근거: Architecture.md §5(요약지표)·§7. executor가 노드 종료 시 호출한다.
-DB 기록(runlog.py)과 분리해 둔다 — "DB를 모르는" executor 경로가 DB 모듈을 거치지 않게.
+executor가 노드 종료 시 호출한다. DB 기록(runlog.py)과 분리해 둔다 — "DB를 모르는"
+executor 경로가 DB 모듈을 거치지 않게.
 """
 
 from genai_prices import calc_price
@@ -42,7 +42,7 @@ def _count_attempts(result) -> int:
 
 
 def compute_metrics(result, model_str: str, duration_ms: int) -> dict:
-    """Agent 실행 결과에서 종료 요약지표를 뽑는다 → done 이벤트 data(§5).
+    """Agent 실행 결과에서 종료 요약지표를 뽑는다 → done 이벤트 data.
 
     반환: {tokens, cost, duration_ms, attempts}.
     """
@@ -63,7 +63,7 @@ def compute_metrics(result, model_str: str, duration_ms: int) -> dict:
 def extract_tool_calls(result) -> list[dict]:
     """실행 기록에서 '어떤 툴이 어떤 인자로 호출돼 무엇을 반환했는지'를 호출 순서대로 뽑는다.
 
-    done 이벤트 data에 실어 실행 화면에 노출한다(§4·§7). _count_attempts와 같은
+    done 이벤트 data에 실어 실행 화면에 노출한다. _count_attempts와 같은
     all_messages() 순회 패턴 — 순수 함수라 DB를 모른다.
 
     매칭: 반환은 ModelRequest에, 호출은 ModelResponse에 들어 있고 tool_call_id로 짝지어진다.

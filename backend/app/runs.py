@@ -1,7 +1,7 @@
-"""실행 API — executor를 FastAPI 백그라운드 task로 감싸고 폴링/취소/타임아웃을 붙인다(§6·§11).
+"""실행 API — executor를 FastAPI 백그라운드 task로 감싸고 폴링/취소/타임아웃을 붙인다.
 
-설계 근거: Architecture.md §7(실행 배관) — start가 Run을 만들고 executor를 백그라운드로 띄운 뒤
-{run_id}를 즉시 반환, 프론트는 GET으로 ~1초 폴링. executor는 DB를 모르므로 여기서 감싸기만 한다.
+start가 Run을 만들고 executor를 백그라운드로 띄운 뒤 {run_id}를 즉시 반환, 프론트는 GET으로
+~1초 폴링. executor는 DB를 모르므로 여기서 감싸기만 한다.
 
 핵심:
 - task 핸들을 모듈 레벨 dict[run_id, Task]에 보관 → GC로 사라지지 않게 + cancel이 run_id로 찾게.
@@ -57,7 +57,7 @@ def _env_timeout() -> float:
     return value if value > 0 else 120.0
 
 
-# 비용 안전핀: Agent 1회 호출 제한 시간(초). SDK 기본(~600초)보다 짧게(§11). .env로 덮어쓰기 가능.
+# 비용 안전핀: Agent 1회 호출 제한 시간(초). SDK 기본(~600초)보다 짧게. .env로 덮어쓰기 가능.
 RUN_TIMEOUT_SECONDS = _env_timeout()
 
 # 테스트 주입 seam(코드베이스 관행: app.runlog.engine처럼 monkeypatch). 운영에선 None=노드 자기 모델.
@@ -93,8 +93,8 @@ def _prepare_run(pipeline_id: int, inputs: dict) -> tuple[int, dict]:
 
         # 구조계약: 실행 불가능한 모양의 그래프(Input/Output 개수·사이클·Agent model 누락 등)는
         # Run을 만들기 전에 422로 거부한다(유령 Run 방지 + 조회·생성 사이 TOCTOU 차단).
-        # execute()도 내부에서 validate_graph를 다시 부른다(§13 워커 자기방어) → '추가' 게이트지 대체가 아니다.
-        # (입력은 자유 텍스트라 입력 검증은 없다 — 단순화 v3.)
+        # execute()도 내부에서 validate_graph를 다시 부른다(워커 자기방어) → '추가' 게이트지 대체가 아니다.
+        # (입력은 자유 텍스트라 입력 검증은 없다.)
         struct_error = graph_error(graph)
         if struct_error is not None:
             raise HTTPException(status_code=422, detail=struct_error)
@@ -192,7 +192,7 @@ async def start_run(req: RunStartRequest) -> RunStartResponse:
 def list_runs(pipeline_id: int | None = None) -> list[RunSummary]:
     """실행 이력 목록(최신순). pipeline_id를 주면 그 파이프라인의 실행만(없으면 전체).
 
-    로그 목록 화면(/runs)의 데이터원(§6). 노드별 상세는 빼고 요약만 — 상세는 GET /api/runs/{id}로.
+    로그 목록 화면(/runs)의 데이터원. 노드별 상세는 빼고 요약만 — 상세는 GET /api/runs/{id}로.
     Pipeline을 join해 표시용 이름(pipeline_name)을 함께 싣는다(soft-deleted 파이프라인의 실행도
     이력 보존 차원에서 포함). (sync def → FastAPI가 threadpool에서 실행, pipelines.py와 같은 패턴.)
 

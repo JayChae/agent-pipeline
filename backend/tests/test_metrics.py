@@ -1,4 +1,4 @@
-"""extract_tool_calls 단위 검증 — LLM 없이 손으로 만든 메시지로 추출 로직만 본다(§4).
+"""extract_tool_calls 단위 검증 — LLM 없이 손으로 만든 메시지로 추출 로직만 본다.
 
 호출(ToolCallPart)은 ModelResponse에, 반환(ToolReturnPart)은 ModelRequest에 들어 있고
 tool_call_id로 짝지어진다. _R 스텁은 extract_tool_calls가 쓰는 .all_messages()만 흉내 낸다.

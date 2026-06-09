@@ -1,4 +1,4 @@
-"""API 요청/응답 모델 — FastAPI 라우트의 입력 검증·출력 형태(§6).
+"""API 요청/응답 모델 — FastAPI 라우트의 입력 검증·출력 형태.
 
 DB 테이블(models.py)과 분리합니다: 테이블은 "저장 형태", 여기 스키마는 "주고받는 형태".
 프론트(axios)가 의존하는 계약이라 필드를 함부로 바꾸지 않습니다.
@@ -14,7 +14,7 @@ class RunStartRequest(BaseModel):
     """POST /api/runs/start 의 바디 — 어떤 파이프라인을 어떤 입력으로 실행할지."""
 
     pipeline_id: int
-    inputs: dict[str, Any]   # {"input": "<자유 텍스트>"} — 약속된 키 하나(단순화 v3)
+    inputs: dict[str, Any]   # {"input": "<자유 텍스트>"} — 약속된 키 하나
 
 
 class RunStartResponse(BaseModel):
@@ -24,7 +24,7 @@ class RunStartResponse(BaseModel):
 
 
 class ToolCall(BaseModel):
-    """done 이벤트에 실리는 도구 호출 1건 — 이름·인자·반환(§4). LogEvent.data(JSON)에서 그대로 복원."""
+    """done 이벤트에 실리는 도구 호출 1건 — 이름·인자·반환. LogEvent.data(JSON)에서 그대로 복원."""
 
     name: str
     args: dict
@@ -36,9 +36,9 @@ class NodeState(BaseModel):
     done 행에만 채워지는 필드(output·tokens 등)는 전부 선택값으로 둔다.
 
     주의: pydantic 기본값(extra="ignore")이라 여기 정의되지 않은 LogEvent.data 키는
-    이 응답에서 조용히 사라진다. 새 이벤트 필드를 emit에 추가할 때(예: Phase 2 Router의
+    이 응답에서 조용히 사라진다. 새 이벤트 필드를 emit에 추가할 때(예: 새 노드의
     status="skipped")는 프론트에 보이도록 여기에도 필드를 같이 추가할 것
-    (도구 호출 tool_calls는 이 규칙대로 아래에 추가됨 — Phase 6)."""
+    (도구 호출 tool_calls는 이 규칙대로 아래에 추가됨)."""
 
     status: str                       # running | done | error
     label: str | None = None          # 실행 당시의 표시 이름(node_label) — 로그 상세가 UUID 대신 보여준다
@@ -85,7 +85,7 @@ class RunSummary(BaseModel):
     total_cost: float
 
 
-# ── Pipeline CRUD (§6) ────────────────────────────────────────────────────────
+# ── Pipeline CRUD ─────────────────────────────────────────────────────────────
 # graph = React Flow toObject() = {nodes, edges, viewport}. 저장 시 구조 검증은 하지 않는다
 # (미완성 초안 저장 허용). 잘못된 그래프는 /runs/start의 graph_error 게이트가 실행 시 막는다.
 

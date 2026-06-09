@@ -1,8 +1,7 @@
 """실행 기록(LogEvent) — executor의 `emit`을 만든다(노드 상태/결과를 DB 1행으로).
 
-설계 근거: Architecture.md §7(emit = LogEvent 1행, 짧은 세션).
 executor는 DB를 모른다 — DB에 쓰는 일은 **여기(make_emit)** 와 호출자만 한다. 그래서
-같은 executor를 A4(FastAPI 백그라운드 task)·§13(워커)이 그대로 재사용한다.
+같은 executor를 FastAPI 백그라운드 task·워커가 그대로 재사용한다.
 (요약지표 계산은 순수 함수라 metrics.py에 따로 둔다.)
 """
 
@@ -16,7 +15,7 @@ from app.models import EVENT_DONE, LogEvent, Run
 
 
 def make_emit(run_id: int):
-    """이 run에 LogEvent 1행씩 기록하는 async `emit`을 만들어 반환(§7).
+    """이 run에 LogEvent 1행씩 기록하는 async `emit`을 만들어 반환.
 
     seq는 run 안에서 1씩 증가하는 순번(재생 정렬용). run 1개 = 백그라운드 task 1개라
     emit이 순차로만 불리므로(execute가 await으로 하나씩) in-process 카운터로 충분하다.
@@ -37,6 +36,6 @@ def make_emit(run_id: int):
                         s.add(run)
                 s.commit()
 
-        await anyio.to_thread.run_sync(_write)  # 동기 DB 작업을 별도 스레드로 오프로드(§7)
+        await anyio.to_thread.run_sync(_write)  # 동기 DB 작업을 별도 스레드로 오프로드
 
     return emit

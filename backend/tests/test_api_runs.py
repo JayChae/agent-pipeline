@@ -1,4 +1,4 @@
-"""A4 검증 — /api/runs/* (start → 폴링 → cancel / timeout)를 HTTP로 end-to-end 확인(§6·§11).
+"""/api/runs/* 검증 — (start → 폴링 → cancel / timeout)를 HTTP로 end-to-end 확인.
 
 API 키 없이 검증한다:
 - 정상: TestModel을 백그라운드 실행에 주입(app.runs._MODEL_OVERRIDE) → running→done, 재질문 저장.
